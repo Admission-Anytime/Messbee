@@ -15,6 +15,10 @@ This document defines the complete UI/UX, navigation, data model, validation, an
 | 5 | **Node Configuration** | `AutomationNodeConfig` | Two-tab editor (`Configuration` and `How Does It Work`) tailored to each node type (Trigger/QR/Keyword/Webhook, Text Message with variables & WhatsApp preview, Media Message with URL & media type, Button/List/Condition/Delay/Action). |
 | 6 | **Publish Automation & Confirmation** | `PublishAutomation` | 6-point live validation checklist, Flow Summary grid, `Save as draft` / `Publish automation` footer, Confirmation modal (`Publish Automation?` → `Cancel` / `Publish now`), and **Automation Published** success state (`Live` badge, `View live analytics`, `Back to automations`). |
 | 7 | **Automation Simulator** | `AutomationSimulator` | Safe sandbox tester ("Test without messaging real customers"): Test contact selector (from live contacts), Trigger event selector, Test message input, step-by-step **Live execution** checklist with timestamps, and **WhatsApp output** bubble preview. |
+| 8 | **Welcome New Users** | `WelcomeNewUsers` | Auto-responder hub with green hero card (Active/Paused toggle + Triggers/Delivered/Last run metrics), Welcome Message card, 4-step How it works stepper, 2×2 status grid, and Preview automation button. |
+| 9 | **Welcome Message Settings** | `WelcomeMessageSettings` | Enable toggle, disabled warning banner, Default Welcome Text editor with `+ First Name`/`+ Time` chips & live WhatsApp preview, optional Chatbot Flow linker (`Select Flow` / `Switch Flow` / `Remove`), and confirmation modal. |
+| 10 | **Select Chatbot Flow** | `SelectChatbotFlow` | Searchable list of live automation flows from `GET /api/automation` with node counts, preview links, and selection CTA. |
+| 11 | **Welcome Flow Preview** | `WelcomeFlowPreview` | Conversation preview on a WhatsApp chat canvas + vertical Flow steps breakdown. |
 
 ---
 
