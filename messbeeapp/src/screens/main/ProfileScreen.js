@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { authService, resolveFileUrl, whatsappConfigService } from '../../services/api';
+import { resetRootTo } from '../../utils/navigation';
 
 export default function ProfileScreen({ navigation }) {
   const [user, setUser] = useState(null);
@@ -61,7 +62,10 @@ export default function ProfileScreen({ navigation }) {
       {
         text: 'Log Out',
         style: 'destructive',
-        onPress: () => navigation.replace('Login'),
+        onPress: async () => {
+          await authService.logout();
+          resetRootTo(navigation, 'Login');
+        },
       },
     ]);
   };

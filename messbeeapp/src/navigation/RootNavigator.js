@@ -90,7 +90,29 @@ import AddProductScreen from '../screens/main/AddProductScreen';
 import InventoryDetailsScreen from '../screens/main/InventoryDetailsScreen';
 import StockAdjustmentScreen from '../screens/main/StockAdjustmentScreen';
 import DownloadReportScreen from '../screens/main/DownloadReportScreen';
-import { loadAuthToken } from '../services/api';
+import { loadAuthToken, authService } from '../services/api';
+import { withMetaGuard } from '../components/MetaRouteGuard';
+
+const GuardedTemplatesScreen = withMetaGuard(TemplatesScreen, 'WhatsApp Templates');
+const GuardedTemplateSelectionScreen = withMetaGuard(TemplateSelectionScreen, 'WhatsApp Templates');
+const GuardedTemplateVariablesScreen = withMetaGuard(TemplateVariablesScreen, 'WhatsApp Templates');
+const GuardedConfirmSendTemplateScreen = withMetaGuard(ConfirmSendTemplateScreen, 'WhatsApp Templates');
+const GuardedTemplateSuccessScreen = withMetaGuard(TemplateSuccessScreen, 'WhatsApp Templates');
+const GuardedTemplateAnalyticsScreen = withMetaGuard(TemplateAnalyticsScreen, 'Template Analytics');
+const GuardedBroadcastCampaignsScreen = withMetaGuard(BroadcastCampaignsScreen, 'Broadcast Campaigns');
+const GuardedCampaignAnalyticsScreen = withMetaGuard(CampaignAnalyticsScreen, 'Campaign Analytics');
+const GuardedAutomationDashboardScreen = withMetaGuard(AutomationDashboardScreen, 'Automation & Flows');
+const GuardedCreateAutomationScreen = withMetaGuard(CreateAutomationScreen, 'Automation & Flows');
+const GuardedAutomationFlowBuilderScreen = withMetaGuard(AutomationFlowBuilderScreen, 'Automation & Flows');
+const GuardedAutomationNodeConfigScreen = withMetaGuard(AutomationNodeConfigScreen, 'Automation & Flows');
+const GuardedPublishAutomationScreen = withMetaGuard(PublishAutomationScreen, 'Automation & Flows');
+const GuardedAutomationSimulatorScreen = withMetaGuard(AutomationSimulatorScreen, 'Automation & Flows');
+const GuardedApiManagementScreen = withMetaGuard(ApiManagementScreen, 'Meta WABA API');
+const GuardedApiCredentialsScreen = withMetaGuard(ApiCredentialsScreen, 'Meta WABA API');
+const GuardedWebhookSettingsScreen = withMetaGuard(WebhookSettingsScreen, 'Meta WABA API');
+const GuardedSubscribedEventsScreen = withMetaGuard(SubscribedEventsScreen, 'Meta WABA API');
+const GuardedPhoneNumberStatusScreen = withMetaGuard(PhoneNumberStatusScreen, 'Meta WABA API');
+const GuardedWhatsAppTwoStepScreen = withMetaGuard(WhatsAppTwoStepScreen, 'Meta WABA API');
 
 const Stack = createStackNavigator();
 
@@ -103,7 +125,13 @@ export default function RootNavigator() {
     const initApp = async () => {
       const token = await loadAuthToken();
       if (mounted && token) {
-        setInitialRoute('MainTabs');
+        const me = await authService.getCurrentUser().catch(() => null);
+        if (me && (me.isApproved === false || me.approvalStatus === 'PENDING')) {
+          await authService.logout();
+          if (mounted) setInitialRoute('Login');
+          return;
+        }
+        if (mounted) setInitialRoute('MainTabs');
       }
     };
     initApp();
@@ -135,7 +163,7 @@ export default function RootNavigator() {
         <Stack.Screen name="ChatDetail" component={ChatDetailScreen} />
         <Stack.Screen name="ContactCRM" component={ContactCrmScreen} />
         <Stack.Screen name="AddContact" component={AddContactScreen} />
-        <Stack.Screen name="TemplateSelection" component={TemplateSelectionScreen} />
+        <Stack.Screen name="TemplateSelection" component={GuardedTemplateSelectionScreen} />
         <Stack.Screen name="BotMenu" component={BotMenuScreen} />
         <Stack.Screen name="CrmPipeline" component={CrmPipelineScreen} />
         <Stack.Screen name="Labels" component={LabelsScreen} />
@@ -149,23 +177,23 @@ export default function RootNavigator() {
         <Stack.Screen name="AddQuickReply" component={AddQuickReplyScreen} />
         <Stack.Screen name="EditQuickReply" component={EditQuickReplyScreen} />
         <Stack.Screen name="StatusScreen" component={StatusScreen} />
-        <Stack.Screen name="Templates" component={TemplatesScreen} />
-        <Stack.Screen name="BroadcastCampaigns" component={BroadcastCampaignsScreen} />
+        <Stack.Screen name="Templates" component={GuardedTemplatesScreen} />
+        <Stack.Screen name="BroadcastCampaigns" component={GuardedBroadcastCampaignsScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
         <Stack.Screen name="PersonalInfo" component={PersonalInfoScreen} />
-        <Stack.Screen name="ApiManagement" component={ApiManagementScreen} />
+        <Stack.Screen name="ApiManagement" component={GuardedApiManagementScreen} />
         <Stack.Screen name="SecuritySettings" component={SecuritySettingsScreen} />
         <Stack.Screen name="NotificationsSettings" component={NotificationsSettingsScreen} />
         <Stack.Screen name="AnalyticsOverview" component={AnalyticsOverviewScreen} />
         <Stack.Screen name="ConversationalAnalytics" component={ConversationalAnalyticsScreen} />
         <Stack.Screen name="MessageAnalytics" component={MessageAnalyticsScreen} />
-        <Stack.Screen name="TemplateAnalytics" component={TemplateAnalyticsScreen} />
-        <Stack.Screen name="CampaignAnalytics" component={CampaignAnalyticsScreen} />
-        <Stack.Screen name="TemplateVariables" component={TemplateVariablesScreen} />
-        <Stack.Screen name="ConfirmSendTemplate" component={ConfirmSendTemplateScreen} />
-        <Stack.Screen name="TemplateSuccess" component={TemplateSuccessScreen} />
+        <Stack.Screen name="TemplateAnalytics" component={GuardedTemplateAnalyticsScreen} />
+        <Stack.Screen name="CampaignAnalytics" component={GuardedCampaignAnalyticsScreen} />
+        <Stack.Screen name="TemplateVariables" component={GuardedTemplateVariablesScreen} />
+        <Stack.Screen name="ConfirmSendTemplate" component={GuardedConfirmSendTemplateScreen} />
+        <Stack.Screen name="TemplateSuccess" component={GuardedTemplateSuccessScreen} />
         <Stack.Screen name="ContactProfile" component={ContactProfileScreen} />
         <Stack.Screen name="EditContactProfile" component={EditContactProfileScreen} />
         <Stack.Screen name="ContactFullHistory" component={ContactFullHistoryScreen} />
@@ -174,23 +202,23 @@ export default function RootNavigator() {
         <Stack.Screen name="ArchivedChats" component={ArchivedChatsScreen} />
         <Stack.Screen name="WhatsAppConfig" component={WhatsAppConfigScreen} />
         <Stack.Screen name="ConnectionHealth" component={ConnectionHealthScreen} />
-        <Stack.Screen name="ApiCredentials" component={ApiCredentialsScreen} />
-        <Stack.Screen name="WebhookSettings" component={WebhookSettingsScreen} />
-        <Stack.Screen name="SubscribedEvents" component={SubscribedEventsScreen} />
-        <Stack.Screen name="PhoneNumberStatus" component={PhoneNumberStatusScreen} />
-        <Stack.Screen name="WhatsAppTwoStep" component={WhatsAppTwoStepScreen} />
+        <Stack.Screen name="ApiCredentials" component={GuardedApiCredentialsScreen} />
+        <Stack.Screen name="WebhookSettings" component={GuardedWebhookSettingsScreen} />
+        <Stack.Screen name="SubscribedEvents" component={GuardedSubscribedEventsScreen} />
+        <Stack.Screen name="PhoneNumberStatus" component={GuardedPhoneNumberStatusScreen} />
+        <Stack.Screen name="WhatsAppTwoStep" component={GuardedWhatsAppTwoStepScreen} />
         <Stack.Screen name="WhatsAppDisconnected" component={WhatsAppDisconnectedScreen} />
         <Stack.Screen name="ReconnectWhatsApp" component={ReconnectWhatsAppScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="CommerceHub" component={CommerceHubScreen} />
         <Stack.Screen name="PaymentList" component={PaymentListScreen} />
         <Stack.Screen name="PaymentDetails" component={PaymentDetailsScreen} />
-        <Stack.Screen name="AutomationDashboard" component={AutomationDashboardScreen} />
-        <Stack.Screen name="CreateAutomation" component={CreateAutomationScreen} />
-        <Stack.Screen name="AutomationFlowBuilder" component={AutomationFlowBuilderScreen} />
-        <Stack.Screen name="AutomationNodeConfig" component={AutomationNodeConfigScreen} />
-        <Stack.Screen name="PublishAutomation" component={PublishAutomationScreen} />
-        <Stack.Screen name="AutomationSimulator" component={AutomationSimulatorScreen} />
+        <Stack.Screen name="AutomationDashboard" component={GuardedAutomationDashboardScreen} />
+        <Stack.Screen name="CreateAutomation" component={GuardedCreateAutomationScreen} />
+        <Stack.Screen name="AutomationFlowBuilder" component={GuardedAutomationFlowBuilderScreen} />
+        <Stack.Screen name="AutomationNodeConfig" component={GuardedAutomationNodeConfigScreen} />
+        <Stack.Screen name="PublishAutomation" component={GuardedPublishAutomationScreen} />
+        <Stack.Screen name="AutomationSimulator" component={GuardedAutomationSimulatorScreen} />
         <Stack.Screen name="CommerceCatalog" component={CommerceCatalogScreen} />
         <Stack.Screen name="Inventory" component={InventoryScreen} />
         <Stack.Screen name="BillingInvoices" component={BillingInvoicesScreen} />

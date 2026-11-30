@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { resetRootTo } from '../../utils/navigation';
 
 const { width } = Dimensions.get('window');
 
@@ -9,7 +10,7 @@ export default function PhoneVerifiedSuccessScreen({ navigation }) {
   useEffect(() => {
     // Automatically redirect to MainTabs after 2 seconds
     const timer = setTimeout(() => {
-      navigation.replace('MainTabs');
+      resetRootTo(navigation, 'MainTabs');
     }, 2000);
 
     return () => clearTimeout(timer);
