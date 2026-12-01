@@ -70,6 +70,10 @@ import AutomationFlowBuilderScreen from '../screens/automation/AutomationFlowBui
 import AutomationNodeConfigScreen from '../screens/automation/AutomationNodeConfigScreen';
 import PublishAutomationScreen from '../screens/automation/PublishAutomationScreen';
 import AutomationSimulatorScreen from '../screens/automation/AutomationSimulatorScreen';
+import WelcomeNewUsersScreen from '../screens/automation/WelcomeNewUsersScreen';
+import WelcomeMessageSettingsScreen from '../screens/automation/WelcomeMessageSettingsScreen';
+import SelectChatbotFlowScreen from '../screens/automation/SelectChatbotFlowScreen';
+import WelcomeFlowPreviewScreen from '../screens/automation/WelcomeFlowPreviewScreen';
 import InventoryScreen from '../screens/main/InventoryScreen';
 import BillingInvoicesScreen from '../screens/main/BillingInvoicesScreen';
 import ContactGroupsScreen from '../screens/main/ContactGroupsScreen';
@@ -219,6 +223,10 @@ export default function RootNavigator() {
         <Stack.Screen name="AutomationNodeConfig" component={GuardedAutomationNodeConfigScreen} />
         <Stack.Screen name="PublishAutomation" component={GuardedPublishAutomationScreen} />
         <Stack.Screen name="AutomationSimulator" component={GuardedAutomationSimulatorScreen} />
+        <Stack.Screen name="WelcomeNewUsers" component={WelcomeNewUsersScreen} />
+        <Stack.Screen name="WelcomeMessageSettings" component={WelcomeMessageSettingsScreen} />
+        <Stack.Screen name="SelectChatbotFlow" component={SelectChatbotFlowScreen} />
+        <Stack.Screen name="WelcomeFlowPreview" component={WelcomeFlowPreviewScreen} />
         <Stack.Screen name="CommerceCatalog" component={CommerceCatalogScreen} />
         <Stack.Screen name="Inventory" component={InventoryScreen} />
         <Stack.Screen name="BillingInvoices" component={BillingInvoicesScreen} />
