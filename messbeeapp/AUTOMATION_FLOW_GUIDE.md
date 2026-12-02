@@ -19,6 +19,9 @@ This document defines the complete UI/UX, navigation, data model, validation, an
 | 9 | **Welcome Message Settings** | `WelcomeMessageSettings` | Enable toggle, disabled warning banner, Default Welcome Text editor with `+ First Name`/`+ Time` chips & live WhatsApp preview, optional Chatbot Flow linker (`Select Flow` / `Switch Flow` / `Remove`), and confirmation modal. |
 | 10 | **Select Chatbot Flow** | `SelectChatbotFlow` | Searchable list of live automation flows from `GET /api/automation` with node counts, preview links, and selection CTA. |
 | 11 | **Welcome Flow Preview** | `WelcomeFlowPreview` | Conversation preview on a WhatsApp chat canvas + vertical Flow steps breakdown. |
+| 12 | **Away Message Settings** | `AwayMessageSettings` | Enable/disable away auto-reply, Holiday Mode, Timezone, 7-day working hours, default text + preview, and optional Chatbot Flow link. |
+| 13 | **Fallback Message Settings** | `FallbackMessageSettings` | Enable/disable fallback reply for unmatched incoming messages + optional Chatbot Flow link. |
+| 14 | **Rules & Activity** | `AutomationGlobalSettings` | Global Delivery Rules (Quiet Hours, daily cap), Spam Protection (cooldown, blocklist), CRM Sync, and live execution logs (`GET /api/automation/activity`). |
 
 ---
 

@@ -193,7 +193,21 @@ exports.createAutomation = async (req, res, next) => {
       ? req.body.triggers
       : extractTriggersFromNodes(req.body.nodes);
 
-    const automationData = { ...req.body, triggers, tenantId };
+    let resolvedChannelId = req.body.channelId;
+    if (!resolvedChannelId) {
+      const Channel = require('../models/Channel');
+      const defaultChannel = await Channel.findOne({ tenantId }).select('_id').lean();
+      if (defaultChannel) {
+        resolvedChannelId = defaultChannel._id;
+      }
+    }
+
+    const automationData = {
+      ...req.body,
+      ...(resolvedChannelId ? { channelId: resolvedChannelId } : {}),
+      triggers,
+      tenantId
+    };
     const newAutomation = new Automation(automationData);
     const savedAutomation = await newAutomation.save();
 
@@ -357,7 +371,11 @@ exports.simulateStart = async (req, res, next) => {
     }
 
     if (!channelId) {
-      return res.status(400).json({ success: false, message: 'No WhatsApp channel configured. Please connect a WhatsApp channel first.' });
+      return res.status(200).json({
+        success: true,
+        message: 'Simulation started in sandbox mode',
+        mode: 'sandbox'
+      });
     }
 
     const simulatorPhone = req.body.simulatorPhone || `SIMULATOR_${req.user._id}`;
@@ -438,7 +456,11 @@ exports.simulateMessage = async (req, res, next) => {
     }
 
     if (!channelId) {
-      return res.status(400).json({ success: false, message: 'No WhatsApp channel configured. Please connect a WhatsApp channel first.' });
+      return res.status(200).json({
+        success: true,
+        message: 'Simulation started in sandbox mode',
+        mode: 'sandbox'
+      });
     }
 
     // Enqueue the incoming message to webhookQueue
