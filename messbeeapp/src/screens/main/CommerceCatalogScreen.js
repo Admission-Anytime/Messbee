@@ -17,7 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { commerceService } from '../../services/api';
+import { commerceService, tenantSettingsService } from '../../services/api';
 
 const DEFAULT_CATEGORIES = ['All', 'Electronics', 'Clothing', 'Services', 'Groceries', 'General'];
 
@@ -34,6 +34,12 @@ export default function CommerceCatalogScreen({ navigation }) {
   const [editingProduct, setEditingProduct] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  // Meta Catalog Settings Modal State (web-matching /tenant-settings)
+  const [metaModalVisible, setMetaModalVisible] = useState(false);
+  const [metaCatalogId, setMetaCatalogId] = useState('');
+  const [metaSystemToken, setMetaSystemToken] = useState('');
+  const [savingMeta, setSavingMeta] = useState(false);
+
   // Form State
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -42,6 +48,8 @@ export default function CommerceCatalogScreen({ navigation }) {
   const [purchasePrice, setPurchasePrice] = useState('');
   const [currentStock, setCurrentStock] = useState('0');
   const [description, setDescription] = useState('');
+
+  // Meta Catalog Settings Modal State (removed duplicate)
 
   const fetchCatalog = useCallback(async () => {
     try {
@@ -60,6 +68,37 @@ export default function CommerceCatalogScreen({ navigation }) {
     const unsub = navigation.addListener('focus', fetchCatalog);
     return unsub;
   }, [fetchCatalog, navigation]);
+
+  const openMetaModal = async () => {
+    setMetaModalVisible(true);
+    try {
+      const settings = await tenantSettingsService.getSettings();
+      if (settings?.metaCommerce) {
+        setMetaCatalogId(settings.metaCommerce.catalogId || '');
+        setMetaSystemToken(settings.metaCommerce.systemUserToken || '');
+      }
+    } catch {
+      // keep current inputs if settings fetch fails
+    }
+  };
+
+  const handleSaveMetaSettings = async () => {
+    setSavingMeta(true);
+    try {
+      await tenantSettingsService.updateSettings({
+        metaCommerce: {
+          catalogId: metaCatalogId.trim(),
+          systemUserToken: metaSystemToken.trim(),
+        },
+      });
+      setMetaModalVisible(false);
+      Alert.alert('Saved', 'Meta Catalog settings saved successfully.');
+    } catch (err) {
+      Alert.alert('Error', err?.response?.data?.message || err.message || 'Failed to save Meta Catalog settings.');
+    } finally {
+      setSavingMeta(false);
+    }
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -298,10 +337,10 @@ export default function CommerceCatalogScreen({ navigation }) {
             borderColor: '#E2E8F0',
             backgroundColor: '#F8FAFC',
           }}
-          onPress={() => navigation.navigate('WhatsAppConfig')}
+          onPress={openMetaModal}
         >
           <Ionicons name="link-outline" size={16} color="#0F172A" />
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>Connect Meta</Text>
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>Meta Catalog</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={{
@@ -509,6 +548,58 @@ export default function CommerceCatalogScreen({ navigation }) {
                   <Text style={styles.saveBtnText}>
                     {editingProduct ? 'Save Changes' : 'Create Product'}
                   </Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+      {/* Meta Catalog Settings Modal (Web-Matching) */}
+      <Modal
+        visible={metaModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setMetaModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '70%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Meta Catalog Settings</Text>
+              <TouchableOpacity onPress={() => setMetaModalVisible(false)}>
+                <Ionicons name="close" size={24} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.inputLabel}>Meta Catalog ID</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="e.g. 123456789012345"
+                value={metaCatalogId}
+                onChangeText={setMetaCatalogId}
+              />
+
+              <Text style={styles.inputLabel}>System User Access Token</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="Enter Meta System User Token"
+                value={metaSystemToken}
+                onChangeText={setMetaSystemToken}
+                secureTextEntry
+              />
+
+              <TouchableOpacity
+                style={[styles.saveBtn, savingMeta && styles.saveBtnDisabled]}
+                onPress={handleSaveMetaSettings}
+                disabled={savingMeta}
+              >
+                {savingMeta ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveBtnText}>Save Meta Settings</Text>
                 )}
               </TouchableOpacity>
             </ScrollView>

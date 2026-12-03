@@ -9,6 +9,9 @@ import ChatsScreen from '../screens/main/ChatsScreen';
 import ContactsScreen from '../screens/main/ContactsScreen';
 import BroadcastCampaignsScreen from '../screens/main/BroadcastCampaignsScreen';
 import MoreScreen from '../screens/main/MoreScreen';
+import { withMetaGuard } from '../components/MetaRouteGuard';
+
+const GuardedCampaignsScreen = withMetaGuard(BroadcastCampaignsScreen, 'Broadcast Campaigns');
 
 const Tab = createBottomTabNavigator();
 
@@ -82,7 +85,7 @@ export default function BottomTabNavigator() {
       />
       <Tab.Screen
         name="Campaigns"
-        component={BroadcastCampaignsScreen}
+        component={GuardedCampaignsScreen}
         options={{
           tabBarLabel: 'Campaigns',
           tabBarStyle: { display: 'none' },
