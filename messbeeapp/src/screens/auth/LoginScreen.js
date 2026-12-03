@@ -18,6 +18,8 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { authService, getServerEnvironment, setServerEnvironment } from '../../services/api';
 import { isValidEmail } from '../../utils/validation';
+import { resetRootTo } from '../../utils/navigation';
+import PendingApprovalModal from '../../components/PendingApprovalModal';
 
 const { width, height } = Dimensions.get('window');
 
@@ -28,6 +30,7 @@ export default function LoginScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [pendingModal, setPendingModal] = useState({ visible: false, message: '' });
   const [serverEnv, setServerEnv] = useState(getServerEnvironment());
 
   const toggleServerEnv = async () => {
@@ -59,15 +62,28 @@ export default function LoginScreen({ navigation }) {
       setLoading(true);
       try {
         const response = await authService.loginWithPassword(cleanEmail, password);
+        const loggedUser = response?.data?.user || response?.user;
+        if (
+          response?.pendingApproval ||
+          (loggedUser && (loggedUser.isApproved === false || loggedUser.approvalStatus === 'PENDING'))
+        ) {
+          await authService.logout();
+          setPendingModal({ visible: true, message: response?.message || '' });
+          return;
+        }
         if (response?.success || response?.accessToken || response?.token || response?.tokens?.accessToken) {
-          navigation.replace('MainTabs');
+          resetRootTo(navigation, 'MainTabs');
         } else {
           setErrorMessage(response?.message || 'Invalid credentials. Please try again.');
         }
       } catch (error) {
         console.log('Login error:', error?.response?.data || error.message);
         const apiMsg = error?.response?.data?.message;
-        setErrorMessage(apiMsg || error.message || 'Login failed. Please check your connection and try again.');
+        if (error?.response?.data?.pendingApproval) {
+          setPendingModal({ visible: true, message: apiMsg || '' });
+        } else {
+          setErrorMessage(apiMsg || error.message || 'Login failed. Please check your connection and try again.');
+        }
       } finally {
         setLoading(false);
       }
@@ -78,6 +94,10 @@ export default function LoginScreen({ navigation }) {
     setLoading(true);
     try {
       const response = await authService.requestLoginOTP(cleanEmail);
+      if (response?.pendingApproval) {
+        setPendingModal({ visible: true, message: response?.message || '' });
+        return;
+      }
       if (response?.success) {
         navigation.navigate('OtpVerification', {
           contact: cleanEmail,
@@ -90,7 +110,11 @@ export default function LoginScreen({ navigation }) {
     } catch (error) {
       console.log('Login OTP request error:', error?.response?.data || error.message);
       const apiMsg = error?.response?.data?.message;
-      setErrorMessage(apiMsg || error.message || 'Failed to send OTP. Please check your connection.');
+      if (error?.response?.data?.pendingApproval) {
+        setPendingModal({ visible: true, message: apiMsg || '' });
+      } else {
+        setErrorMessage(apiMsg || error.message || 'Failed to send OTP. Please check your connection.');
+      }
     } finally {
       setLoading(false);
     }
@@ -305,6 +329,11 @@ export default function LoginScreen({ navigation }) {
           </View>
         </View>
       </ScrollView>
+      <PendingApprovalModal
+        visible={pendingModal.visible}
+        message={pendingModal.message}
+        onClose={() => setPendingModal({ visible: false, message: '' })}
+      />
     </KeyboardAvoidingView>
   );
 }

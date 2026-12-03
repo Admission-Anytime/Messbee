@@ -335,6 +335,49 @@ export default function AutomationDashboardScreen({ navigation }) {
           </TouchableOpacity>
         </View>
 
+        {/* Welcome New Users Auto-Responder Banner */}
+        <TouchableOpacity
+          style={styles.welcomeEntryCard}
+          onPress={() => navigation.navigate('WelcomeNewUsers')}
+          activeOpacity={0.85}
+        >
+          <View style={styles.welcomeEntryIcon}>
+            <Ionicons name="person-add-outline" size={18} color="#00875A" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.welcomeEntryTitle}>Welcome New Users</Text>
+            <Text style={styles.welcomeEntrySub}>
+              Configure auto-greeting text or link a chatbot flow
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#00875A" />
+        </TouchableOpacity>
+
+        {/* Away, Fallback & Rules Quick Row */}
+        <View style={styles.subQuickRow}>
+          <TouchableOpacity
+            style={styles.subQuickChip}
+            onPress={() => navigation.navigate('AwayMessageSettings')}
+          >
+            <Ionicons name="moon-outline" size={15} color="#D97706" />
+            <Text style={styles.subQuickText}>Away Message</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.subQuickChip}
+            onPress={() => navigation.navigate('FallbackMessageSettings')}
+          >
+            <Ionicons name="help-circle-outline" size={15} color="#7C3AED" />
+            <Text style={styles.subQuickText}>Fallback</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.subQuickChip}
+            onPress={() => navigation.navigate('AutomationGlobalSettings')}
+          >
+            <Ionicons name="shield-checkmark-outline" size={15} color="#00875A" />
+            <Text style={styles.subQuickText}>Rules & Logs</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Your Automations List */}
         <View style={styles.listHeaderRow}>
           <Text style={styles.sectionTitle}>Your automations ({statusFilter})</Text>
@@ -495,7 +538,16 @@ export default function AutomationDashboardScreen({ navigation }) {
               <TouchableOpacity
                 key={st.id}
                 style={styles.starterCard}
-                onPress={() => handleLaunchStarter(st)}
+                onPress={() => {
+                  setShowTemplateModal(false);
+                  if (st.id === 'starter_welcome') {
+                    navigation.navigate('WelcomeNewUsers');
+                  } else if (st.id === 'starter_qr') {
+                    navigation.navigate('CreateAutomation');
+                  } else {
+                    handleLaunchStarter(st);
+                  }
+                }}
                 disabled={saving}
               >
                 <View style={{ flex: 1 }}>
@@ -618,6 +670,42 @@ const styles = StyleSheet.create({
   quickIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   quickTitle: { fontSize: 12.5, fontWeight: '700', color: '#0F172A' },
   quickSub: { fontSize: 10.5, color: '#64748B', marginTop: 1 },
+  welcomeEntryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EDF9F2',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 14,
+    padding: 13,
+    marginBottom: 16,
+    gap: 10,
+  },
+  welcomeEntryIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcomeEntryTitle: { fontSize: 13.5, fontWeight: '700', color: '#064E3B' },
+  welcomeEntrySub: { fontSize: 11.5, color: '#047857', marginTop: 1 },
+  subQuickRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
+  subQuickChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+  },
+  subQuickText: { fontSize: 11.5, fontWeight: '700', color: '#334155' },
   listHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   sectionTitle: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
   viewAllText: { fontSize: 12, fontWeight: '700', color: '#00875A' },

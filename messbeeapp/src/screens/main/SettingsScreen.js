@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { authService, resolveFileUrl } from '../../services/api';
+import { resetRootTo } from '../../utils/navigation';
 
 const SECTIONS = [
   {
@@ -181,7 +182,7 @@ export default function SettingsScreen({ navigation }) {
         style: 'destructive',
         onPress: async () => {
           await authService.logout();
-          navigation.replace('Login');
+          resetRootTo(navigation, 'Login');
         },
       },
     ]);

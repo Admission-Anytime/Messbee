@@ -14,6 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { authService } from '../../services/api';
+import { resetRootTo } from '../../utils/navigation';
+import PendingApprovalModal from '../../components/PendingApprovalModal';
 
 export default function OtpVerificationScreen({ route, navigation }) {
   const { contact = '', email = '', method = 'phone', isSignup = false } = route.params || {};
@@ -21,6 +23,7 @@ export default function OtpVerificationScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [countdown, setCountdown] = useState(30);
+  const [pendingModal, setPendingModal] = useState({ visible: false, message: '' });
   const inputsRef = useRef([]);
 
   useEffect(() => {
@@ -72,6 +75,16 @@ export default function OtpVerificationScreen({ route, navigation }) {
         ? await authService.verifySignupOTP(email, code)
         : await authService.verifyLoginOTP(email, code);
 
+      const verifiedUser = response?.data?.user || response?.user;
+      if (
+        response?.pendingApproval ||
+        (verifiedUser && (verifiedUser.isApproved === false || verifiedUser.approvalStatus === 'PENDING'))
+      ) {
+        await authService.logout();
+        setPendingModal({ visible: true, message: response?.message || '' });
+        return;
+      }
+
       if (response?.success || response?.token || response?.accessToken || response?.tokens?.accessToken) {
         navigation.navigate('PhoneVerifiedSuccess');
       } else {
@@ -80,7 +93,11 @@ export default function OtpVerificationScreen({ route, navigation }) {
     } catch (error) {
       console.log('OTP Verification error:', error?.response?.data || error.message);
       const apiMsg = error?.response?.data?.message;
-      setErrorMessage(apiMsg || error.message || 'Verification failed. Please check your code and connection.');
+      if (error?.response?.data?.pendingApproval) {
+        setPendingModal({ visible: true, message: apiMsg || '' });
+      } else {
+        setErrorMessage(apiMsg || error.message || 'Verification failed. Please check your code and connection.');
+      }
     } finally {
       setLoading(false);
     }
@@ -176,6 +193,14 @@ export default function OtpVerificationScreen({ route, navigation }) {
           </Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
+      <PendingApprovalModal
+        visible={pendingModal.visible}
+        message={pendingModal.message}
+        onClose={() => {
+          setPendingModal({ visible: false, message: '' });
+          resetRootTo(navigation, 'Login');
+        }}
+      />
     </SafeAreaView>
   );
 }
