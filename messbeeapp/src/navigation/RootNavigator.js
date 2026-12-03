@@ -74,6 +74,9 @@ import WelcomeNewUsersScreen from '../screens/automation/WelcomeNewUsersScreen';
 import WelcomeMessageSettingsScreen from '../screens/automation/WelcomeMessageSettingsScreen';
 import SelectChatbotFlowScreen from '../screens/automation/SelectChatbotFlowScreen';
 import WelcomeFlowPreviewScreen from '../screens/automation/WelcomeFlowPreviewScreen';
+import AwayMessageSettingsScreen from '../screens/automation/AwayMessageSettingsScreen';
+import FallbackMessageSettingsScreen from '../screens/automation/FallbackMessageSettingsScreen';
+import AutomationGlobalSettingsScreen from '../screens/automation/AutomationGlobalSettingsScreen';
 import InventoryScreen from '../screens/main/InventoryScreen';
 import BillingInvoicesScreen from '../screens/main/BillingInvoicesScreen';
 import ContactGroupsScreen from '../screens/main/ContactGroupsScreen';
@@ -227,6 +230,9 @@ export default function RootNavigator() {
         <Stack.Screen name="WelcomeMessageSettings" component={WelcomeMessageSettingsScreen} />
         <Stack.Screen name="SelectChatbotFlow" component={SelectChatbotFlowScreen} />
         <Stack.Screen name="WelcomeFlowPreview" component={WelcomeFlowPreviewScreen} />
+        <Stack.Screen name="AwayMessageSettings" component={AwayMessageSettingsScreen} />
+        <Stack.Screen name="FallbackMessageSettings" component={FallbackMessageSettingsScreen} />
+        <Stack.Screen name="AutomationGlobalSettings" component={AutomationGlobalSettingsScreen} />
         <Stack.Screen name="CommerceCatalog" component={CommerceCatalogScreen} />
         <Stack.Screen name="Inventory" component={InventoryScreen} />
         <Stack.Screen name="BillingInvoices" component={BillingInvoicesScreen} />

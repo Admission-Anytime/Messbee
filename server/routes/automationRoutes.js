@@ -10,13 +10,12 @@ const {
   simulateStart,
   simulateMessage
 } = require('../controllers/automationController');
-const { protect, requireMetaPro } = require('../middleware/auth');
+const { protect } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Protect all automation routes (Authentication + Meta WABA requirement)
+// Protect all automation routes (Available for both Free QR and Meta Pro)
 router.use(protect);
-router.use(requireMetaPro);
 
 router.route('/')
   .get(getAutomations)
@@ -28,6 +27,8 @@ router.route('/activity')
 router.post('/:id/test', testAutomation);
 router.post('/:id/simulate/start', simulateStart);
 router.post('/:id/simulate/message', simulateMessage);
+router.post('/:id/simulate-start', simulateStart);
+router.post('/:id/simulate-message', simulateMessage);
 
 router.route('/:id')
   .get(getAutomationById)
