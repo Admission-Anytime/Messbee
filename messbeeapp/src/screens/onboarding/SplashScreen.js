@@ -12,14 +12,14 @@ export default function SplashScreen() {
         {/* White circle badge with official logo */}
         <View style={styles.logoCircle}>
           <Image
-            source={require('../../../assets/splash_badge_clean.png')}
+            source={require('../../../assets/logo.png')}
             style={styles.badgeImage}
             resizeMode="contain"
           />
         </View>
 
         {/* Clean brand title */}
-        <Text style={styles.brandTitle}>Messbee</Text>
+        <Text style={styles.brandTitle}>MessBee</Text>
       </View>
     </View>
   );
