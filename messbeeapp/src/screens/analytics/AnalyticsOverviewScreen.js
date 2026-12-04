@@ -258,6 +258,24 @@ export default function AnalyticsOverviewScreen({ navigation }) {
             </View>
           </View>
         </View>
+
+        {/* Growth Opportunity Analysis Banner */}
+        <TouchableOpacity
+          style={styles.growthCard}
+          onPress={() => navigation.navigate('GrowthOpportunity')}
+          activeOpacity={0.85}
+        >
+          <View style={styles.growthIconBox}>
+            <Ionicons name="trending-up" size={20} color="#00875A" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.growthTitle}>Growth Opportunity Analysis</Text>
+            <Text style={styles.growthSub}>
+              Revenue upside, conversion funnel & benchmarks
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#00875A" />
+        </TouchableOpacity>
       </ScrollView>
       <QuickBottomBar navigation={navigation} activeTab="Home" />
     </SafeAreaView>
@@ -507,5 +525,34 @@ const styles = StyleSheet.create({
     width: 1,
     height: 28,
     backgroundColor: '#E2E8F0',
+  },
+  growthCard: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EDF9F2',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 16,
+    padding: 14,
+    gap: 12,
+  },
+  growthIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  growthTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#064E3B',
+  },
+  growthSub: {
+    fontSize: 12,
+    color: '#047857',
+    marginTop: 2,
   },
 });
