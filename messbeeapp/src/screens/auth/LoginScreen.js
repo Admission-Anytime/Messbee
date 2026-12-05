@@ -16,7 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { authService, getServerEnvironment, setServerEnvironment } from '../../services/api';
+import { authService } from '../../services/api';
 import { isValidEmail } from '../../utils/validation';
 import { resetRootTo } from '../../utils/navigation';
 import PendingApprovalModal from '../../components/PendingApprovalModal';
@@ -31,14 +31,6 @@ export default function LoginScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [pendingModal, setPendingModal] = useState({ visible: false, message: '' });
-  const [serverEnv, setServerEnv] = useState(getServerEnvironment());
-
-  const toggleServerEnv = async () => {
-    const next = serverEnv === 'live' ? 'local' : 'live';
-    await setServerEnvironment(next);
-    setServerEnv(next);
-    setErrorMessage('');
-  };
 
   const handleLogin = async () => {
     setErrorMessage('');
@@ -276,31 +268,6 @@ export default function LoginScreen({ navigation }) {
               </Text>
             )}
           </TouchableOpacity>
-
-          {/* Server Environment Switcher (Dev builds only) */}
-          {__DEV__ && (
-            <TouchableOpacity
-              onPress={toggleServerEnv}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginTop: 14,
-                paddingVertical: 6,
-                gap: 6,
-              }}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name={serverEnv === 'live' ? 'globe-outline' : 'laptop-outline'}
-                size={14}
-                color="#64748B"
-              />
-              <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '600' }}>
-                Server: {serverEnv === 'live' ? 'Live (webservices.messbee.com)' : 'Local Dev (:5002)'} • Tap to switch
-              </Text>
-            </TouchableOpacity>
-          )}
         </View>
 
         {/* Bottom Footer: Don't have account? Create Account */}

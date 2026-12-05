@@ -1,6 +1,6 @@
 {
   "name": "messbeeapp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "index.js",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -9,7 +9,7 @@
     "@react-navigation/native": "^7.5.1",
     "@react-navigation/stack": "^7.12.1",
     "axios": "^1.21.0",
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-document-picker": "~58.0.5",
