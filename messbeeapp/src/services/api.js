@@ -85,14 +85,10 @@ export const setAuthToken = async (token, refreshToken = undefined) => {
 };
 
 export const loadAuthToken = async () => {
-  try {
-    const savedEnv = await AsyncStorage.getItem(SERVER_ENV_KEY);
-    if (savedEnv === 'local' || savedEnv === 'live') {
-      currentEnv = savedEnv;
-      BASE_URL = savedEnv === 'local' ? LOCAL_BASE_URL : LIVE_BASE_URL;
-      api.defaults.baseURL = BASE_URL;
-    }
-  } catch (e) {}
+  // Always enforce live production API for APK / release builds
+  currentEnv = 'live';
+  BASE_URL = LIVE_BASE_URL;
+  api.defaults.baseURL = LIVE_BASE_URL;
   if (userToken) return userToken;
   try {
     const [stored, storedRefresh] = await Promise.all([
