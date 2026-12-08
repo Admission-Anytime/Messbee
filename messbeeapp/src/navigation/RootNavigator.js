@@ -42,6 +42,7 @@ import MessageAnalyticsScreen from '../screens/analytics/MessageAnalyticsScreen'
 import TemplateAnalyticsScreen from '../screens/analytics/TemplateAnalyticsScreen';
 import CampaignAnalyticsScreen from '../screens/analytics/CampaignAnalyticsScreen';
 import GrowthOpportunityScreen from '../screens/analytics/GrowthOpportunityScreen';
+import WhatsAppPricingScreen from '../screens/analytics/WhatsAppPricingScreen';
 import TemplateVariablesScreen from '../screens/main/TemplateVariablesScreen';
 import ConfirmSendTemplateScreen from '../screens/main/ConfirmSendTemplateScreen';
 import TemplateSuccessScreen from '../screens/main/TemplateSuccessScreen';
@@ -200,6 +201,7 @@ export default function RootNavigator() {
         <Stack.Screen name="TemplateAnalytics" component={GuardedTemplateAnalyticsScreen} />
         <Stack.Screen name="CampaignAnalytics" component={GuardedCampaignAnalyticsScreen} />
         <Stack.Screen name="GrowthOpportunity" component={GrowthOpportunityScreen} />
+        <Stack.Screen name="WhatsAppPricing" component={WhatsAppPricingScreen} />
         <Stack.Screen name="TemplateVariables" component={GuardedTemplateVariablesScreen} />
         <Stack.Screen name="ConfirmSendTemplate" component={GuardedConfirmSendTemplateScreen} />
         <Stack.Screen name="TemplateSuccess" component={GuardedTemplateSuccessScreen} />
