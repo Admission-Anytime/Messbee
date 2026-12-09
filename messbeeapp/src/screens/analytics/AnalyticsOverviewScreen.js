@@ -276,6 +276,26 @@ export default function AnalyticsOverviewScreen({ navigation }) {
           </View>
           <Ionicons name="chevron-forward" size={18} color="#00875A" />
         </TouchableOpacity>
+
+        {/* WhatsApp Pricing & Cost Calculator Banner */}
+        <TouchableOpacity
+          style={[styles.growthCard, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+          onPress={() => navigation.navigate('WhatsAppPricing')}
+          activeOpacity={0.85}
+        >
+          <View style={styles.growthIconBox}>
+            <Ionicons name="cash-outline" size={20} color="#2563EB" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.growthTitle, { color: '#1E3A8A' }]}>
+              WhatsApp Pricing & Calculator
+            </Text>
+            <Text style={[styles.growthSub, { color: '#1D4ED8' }]}>
+              Conversation rates, WCC spend & campaign estimator
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#2563EB" />
+        </TouchableOpacity>
       </ScrollView>
       <QuickBottomBar navigation={navigation} activeTab="Home" />
     </SafeAreaView>
