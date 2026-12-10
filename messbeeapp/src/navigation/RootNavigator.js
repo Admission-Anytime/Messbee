@@ -27,6 +27,7 @@ import ProfileScreen from '../screens/main/ProfileScreen';
 import BusinessProfileScreen from '../screens/main/BusinessProfileScreen';
 import PersonalInfoScreen from '../screens/main/PersonalInfoScreen';
 import ApiManagementScreen from '../screens/main/ApiManagementScreen';
+import ApiStatusScreen from '../screens/main/ApiStatusScreen';
 import SecuritySettingsScreen from '../screens/main/SecuritySettingsScreen';
 import NotificationsSettingsScreen from '../screens/main/NotificationsSettingsScreen';
 import CustomFieldsScreen from '../screens/main/CustomFieldsScreen';
@@ -193,6 +194,7 @@ export default function RootNavigator() {
         <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
         <Stack.Screen name="PersonalInfo" component={PersonalInfoScreen} />
         <Stack.Screen name="ApiManagement" component={GuardedApiManagementScreen} />
+        <Stack.Screen name="ApiStatus" component={ApiStatusScreen} />
         <Stack.Screen name="SecuritySettings" component={SecuritySettingsScreen} />
         <Stack.Screen name="NotificationsSettings" component={NotificationsSettingsScreen} />
         <Stack.Screen name="AnalyticsOverview" component={AnalyticsOverviewScreen} />
