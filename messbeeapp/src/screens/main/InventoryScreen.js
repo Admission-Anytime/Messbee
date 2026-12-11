@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { inventoryService, commerceService } from '../../services/api';
+import InventoryMenuModal from '../inventory/InventoryMenuModal';
 
 const formatLogDate = (dateStr) => {
   if (!dateStr) return '';
@@ -37,6 +38,7 @@ export default function InventoryScreen({ navigation }) {
   const [allProducts, setAllProducts] = useState([]);
 
   // Adjust Stock Modal state
+  const [menuVisible, setMenuVisible] = useState(false);
   const [adjustModalVisible, setAdjustModalVisible] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [newStockLevel, setNewStockLevel] = useState('');
@@ -232,6 +234,12 @@ export default function InventoryScreen({ navigation }) {
           <Ionicons name="chevron-back" size={24} color="#0F172A" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Inventory Management</Text>
+        <TouchableOpacity
+          style={[styles.backBtn, { marginRight: 8 }]}
+          onPress={() => setMenuVisible(true)}
+        >
+          <Ionicons name="menu-outline" size={22} color="#0F172A" />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.headerActionBtn}
           onPress={() => navigation.navigate('StockAdjustment', { product: allProducts[0] || null })}
@@ -451,6 +459,12 @@ export default function InventoryScreen({ navigation }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      <InventoryMenuModal
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+        navigation={navigation}
+        activeRoute="Inventory"
+      />
     </SafeAreaView>
   );
 }
