@@ -99,6 +99,11 @@ import ProductDetailsScreen from '../screens/main/ProductDetailsScreen';
 import AddProductScreen from '../screens/main/AddProductScreen';
 import InventoryDetailsScreen from '../screens/main/InventoryDetailsScreen';
 import StockAdjustmentScreen from '../screens/main/StockAdjustmentScreen';
+import CreatePurchaseBillScreen from '../screens/inventory/CreatePurchaseBillScreen';
+import CreateSalesInvoiceScreen from '../screens/inventory/CreateSalesInvoiceScreen';
+import InventoryReportScreen from '../screens/inventory/InventoryReportScreen';
+import GstReportScreen from '../screens/inventory/GstReportScreen';
+import BillingSettingsScreen from '../screens/inventory/BillingSettingsScreen';
 import DownloadReportScreen from '../screens/main/DownloadReportScreen';
 import { loadAuthToken, authService } from '../services/api';
 import { withMetaGuard } from '../components/MetaRouteGuard';
@@ -259,6 +264,11 @@ export default function RootNavigator() {
         <Stack.Screen name="AddProduct" component={AddProductScreen} />
         <Stack.Screen name="InventoryDetails" component={InventoryDetailsScreen} />
         <Stack.Screen name="StockAdjustment" component={StockAdjustmentScreen} />
+        <Stack.Screen name="CreatePurchaseBill" component={CreatePurchaseBillScreen} />
+        <Stack.Screen name="CreateSalesInvoice" component={CreateSalesInvoiceScreen} />
+        <Stack.Screen name="InventoryReport" component={InventoryReportScreen} />
+        <Stack.Screen name="GstReport" component={GstReportScreen} />
+        <Stack.Screen name="BillingSettings" component={BillingSettingsScreen} />
         <Stack.Screen name="DownloadReport" component={DownloadReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
