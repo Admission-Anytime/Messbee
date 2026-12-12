@@ -27,6 +27,69 @@ exports.getMedia = async (req, res, next) => {
   }
 };
 
+// Helper: validate HTTP/HTTPS URL
+function isValidHttpUrl(value) {
+  if (!value) return true;
+  try {
+    const parsed = new URL(String(value).trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// Helper: parse and validate dynamic metadata fields
+function sanitizeAndValidateFields(rawFields) {
+  if (rawFields === undefined || rawFields === null || rawFields === '') {
+    return { fields: [], error: null };
+  }
+
+  let parsed = rawFields;
+  if (typeof rawFields === 'string') {
+    try {
+      parsed = JSON.parse(rawFields);
+    } catch {
+      return { fields: [], error: 'Invalid fields JSON format' };
+    }
+  }
+
+  if (!Array.isArray(parsed)) {
+    return { fields: [], error: 'Fields must be an array' };
+  }
+
+  const allowedTypes = ['text', 'number', 'date', 'url'];
+  const sanitized = [];
+
+  for (let i = 0; i < parsed.length; i += 1) {
+    const item = parsed[i];
+    if (!item || typeof item !== 'object') continue;
+
+    const label = String(item.label || '').trim();
+    const value = item.value !== undefined && item.value !== null ? String(item.value).trim() : '';
+    const rawType = String(item.type || 'text').toLowerCase();
+    const type = allowedTypes.includes(rawType) ? rawType : 'text';
+    const isLink = Boolean(item.isLink) || type === 'url';
+
+    if (!label) {
+      return { fields: [], error: `Field label is required for row ${i + 1}` };
+    }
+
+    if (isLink && value && !isValidHttpUrl(value)) {
+      return { fields: [], error: `Invalid URL for "${label}". Must start with http:// or https://` };
+    }
+
+    sanitized.push({
+      id: String(item.id || `field_${i + 1}_${Date.now()}`).trim(),
+      label,
+      value,
+      type: isLink ? 'url' : type,
+      isLink,
+    });
+  }
+
+  return { fields: sanitized, error: null };
+}
+
 // @desc    Upload a media file
 // @route   POST /api/media
 // @access  Private
@@ -40,6 +103,28 @@ exports.uploadMedia = async (req, res, next) => {
     }
 
     const { filename, originalname, size, mimetype } = req.file;
+
+    // Validate optional dynamic fields & product link
+    const { fields, error: fieldsError } = sanitizeAndValidateFields(req.body?.fields);
+    if (fieldsError) {
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch (e) { /* ignore */ }
+      }
+      return res.status(400).json({ success: false, message: fieldsError });
+    }
+
+    const rawProductLink = req.body?.productLink ? String(req.body.productLink).trim() : '';
+    if (rawProductLink && !isValidHttpUrl(rawProductLink)) {
+      if (req.file?.path && fs.existsSync(req.file.path)) {
+        try { fs.unlinkSync(req.file.path); } catch (e) { /* ignore */ }
+      }
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Product Link URL. Must start with http:// or https://'
+      });
+    }
+
+    const derivedLink = rawProductLink || (fields.find((f) => f.isLink && f.value)?.value || '');
 
     const ext = path.extname(originalname).replace('.', '').toUpperCase() || 'BIN';
 
@@ -67,6 +152,8 @@ exports.uploadMedia = async (req, res, next) => {
       size: formatBytes(size),
       ext,
       type,
+      fields,
+      productLink: derivedLink,
       user: req.user.id,
       thumb: type === 'IMAGE' ? url : null,
     });
@@ -77,6 +164,67 @@ exports.uploadMedia = async (req, res, next) => {
     });
   } catch (error) {
     console.error('uploadMedia error:', error);
+    next(error);
+  }
+};
+
+// @desc    Update media dynamic fields & product link
+// @route   PUT /api/media/:id
+// @access  Private
+exports.updateMedia = async (req, res, next) => {
+  try {
+    const media = await Media.findById(req.params.id);
+
+    if (!media) {
+      return res.status(404).json({
+        success: false,
+        message: 'Media not found'
+      });
+    }
+
+    if (media.user.toString() !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'Not authorized to update this media'
+      });
+    }
+
+    const { fields, error: fieldsError } = sanitizeAndValidateFields(req.body?.fields);
+    if (fieldsError) {
+      return res.status(400).json({ success: false, message: fieldsError });
+    }
+
+    const hasProductLink = Object.prototype.hasOwnProperty.call(req.body || {}, 'productLink');
+    const rawProductLink = hasProductLink ? String(req.body.productLink || '').trim() : undefined;
+    if (rawProductLink && !isValidHttpUrl(rawProductLink)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Product Link URL. Must start with http:// or https://'
+      });
+    }
+
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'fields')) {
+      media.fields = fields;
+    }
+
+    if (hasProductLink) {
+      media.productLink = rawProductLink;
+    } else if (Object.prototype.hasOwnProperty.call(req.body || {}, 'fields')) {
+      media.productLink = fields.find((f) => f.isLink && f.value)?.value || '';
+    }
+
+    if (req.body?.name && String(req.body.name).trim()) {
+      media.name = String(req.body.name).trim();
+    }
+
+    await media.save();
+
+    res.status(200).json({
+      success: true,
+      data: media
+    });
+  } catch (error) {
+    console.error('updateMedia error:', error);
     next(error);
   }
 };
