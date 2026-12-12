@@ -9,6 +9,7 @@ router.use(protect);
 
 router.get('/', mediaController.getMedia);
 router.post('/', upload.single('file'), mediaController.uploadMedia);
+router.put('/:id', mediaController.updateMedia);
 router.delete('/:id', mediaController.deleteMedia);
 router.post('/bulk-delete', mediaController.bulkDeleteMedia);
 

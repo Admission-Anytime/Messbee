@@ -47,7 +47,7 @@
     "react-international-phone": "^4.2.4",
     "react-leaflet": "^4.2.1",
     "react-router-dom": "^6.21.1",
-    "react-toastify": "^10.0.4",
+    "react-toastify": "^10.0.6",
     "reactflow": "^11.11.4",
     "sass": "^1.69.6",
     "socket.io-client": "^4.8.3",

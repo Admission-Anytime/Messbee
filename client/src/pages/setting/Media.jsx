@@ -6,6 +6,150 @@ import { resolveMediaUrlForDev } from "../../services/TemplateApi";
 // ─── Constants ─────────────────────────────────────────────────────────────────
 const TABS = ["All Assets", "Images", "Videos", "Documents", "Audio"];
 const MEDIA_VIEW_MODE_KEY = "messbee_media_view_mode";
+const MEDIA_FIELD_TEMPLATE_KEY = "messbee_media_field_template_v1";
+
+const DEFAULT_MEDIA_FIELDS = [
+  { id: "name", label: "Name", value: "", type: "text", isLink: false, placeholder: "e.g. Mango Juice 1L" },
+  { id: "purchaseRate", label: "Purchase Rate", value: "", type: "number", isLink: false, placeholder: "e.g. 80" },
+  { id: "mrp", label: "MRP", value: "", type: "number", isLink: false, placeholder: "e.g. 120" },
+  { id: "offerPrice", label: "Offer Price", value: "", type: "number", isLink: false, placeholder: "e.g. 99" },
+  { id: "expiry", label: "Expiry", value: "", type: "date", isLink: false, placeholder: "Select expiry date" },
+  { id: "productLink", label: "Product Link", value: "", type: "url", isLink: true, placeholder: "https://example.com/product" },
+];
+
+function isValidHttpUrl(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function loadSavedFieldTemplate() {
+  if (typeof window === "undefined") return DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f }));
+  try {
+    const raw = window.localStorage.getItem(MEDIA_FIELD_TEMPLATE_KEY);
+    if (!raw) return DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f }));
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f }));
+    }
+    return parsed.map((f, idx) => ({
+      id: String(f.id || `custom_${idx}_${Date.now()}`),
+      label: String(f.label || "Field"),
+      value: "",
+      type: ["text", "number", "date", "url"].includes(f.type) ? f.type : (f.isLink ? "url" : "text"),
+      isLink: Boolean(f.isLink) || f.type === "url",
+      placeholder: f.placeholder || (f.isLink ? "https://example.com" : `Enter ${f.label || "value"}`),
+    }));
+  } catch {
+    return DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f }));
+  }
+}
+
+function saveFieldTemplate(fields) {
+  if (typeof window === "undefined") return;
+  try {
+    const template = fields.map(({ id, label, type, isLink, placeholder }) => ({
+      id,
+      label: String(label || "").trim(),
+      type: type || (isLink ? "url" : "text"),
+      isLink: Boolean(isLink) || type === "url",
+      placeholder: placeholder || "",
+    })).filter((f) => f.label);
+    window.localStorage.setItem(MEDIA_FIELD_TEMPLATE_KEY, JSON.stringify(template));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function validateDynamicFields(fields) {
+  const errors = {};
+  (fields || []).forEach((f) => {
+    const label = String(f.label || "").trim();
+    const val = String(f.value || "").trim();
+    if (!label) {
+      errors[f.id] = "Label is required";
+    } else if ((f.isLink || f.type === "url") && val && !isValidHttpUrl(val)) {
+      errors[f.id] = "Enter a valid URL starting with http:// or https://";
+    }
+  });
+  return errors;
+}
+
+function buildWhatsAppCaption(asset, fieldsOverride = null, includeMediaUrl = true) {
+  const fields = Array.isArray(fieldsOverride) ? fieldsOverride : (asset?.fields || []);
+  const lines = [];
+  fields.forEach((f) => {
+    const label = String(f?.label || "").trim();
+    const val = String(f?.value || "").trim();
+    if (label && val) {
+      lines.push(`*${label}:* ${val}`);
+    }
+  });
+  const hasLinkLine = fields.some((f) => (f?.isLink || f?.type === "url") && String(f?.value || "").trim());
+  if (!hasLinkLine && asset?.productLink) {
+    lines.push(`*Product Link:* ${asset.productLink}`);
+  }
+  if (includeMediaUrl && asset?.url) {
+    const mediaUrl = getLocalUrl(asset.url);
+    if (mediaUrl) {
+      lines.push("");
+      lines.push(`Image/Media: ${mediaUrl}`);
+    }
+  }
+  return lines.join("\n").trim();
+}
+
+function shareAssetOnWhatsApp(asset) {
+  const caption = buildWhatsAppCaption(asset, null, true) || getLocalUrl(asset?.url || "");
+  if (!caption) {
+    toast.error("Nothing to share");
+    return;
+  }
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(caption)}`;
+  window.open(waUrl, "_blank", "noopener,noreferrer");
+}
+
+function parseNumericValue(raw) {
+  const cleaned = String(raw ?? "").replace(/[^\d.-]/g, "");
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function buildProductPayloadFromMedia(asset, fieldsOverride = null, categoryName = "General") {
+  const fields = Array.isArray(fieldsOverride) ? fieldsOverride : (asset?.fields || []);
+  const findField = (ids, labelRegex) =>
+    fields.find((f) => ids.includes(f?.id) && String(f?.value || "").trim()) ||
+    fields.find((f) => labelRegex.test(String(f?.label || "")) && String(f?.value || "").trim());
+
+  const nameField = findField(["name"], /name|title|product/i);
+  const purchaseField = findField(["purchaseRate"], /purchase|cost|buy/i);
+  const offerField = findField(["offerPrice"], /offer|sell|discount/i);
+  const mrpField = findField(["mrp"], /mrp|price/i);
+
+  const fallbackName = String(asset?.name || "New Product").replace(/\.[^/.]+$/, "").trim() || "New Product";
+  const name = String(nameField?.value || fallbackName).trim();
+  const purchasePrice = parseNumericValue(purchaseField?.value);
+  const sellingPrice = parseNumericValue(offerField?.value || mrpField?.value);
+
+  const descriptionLines = fields
+    .filter((f) => String(f?.label || "").trim() && String(f?.value || "").trim())
+    .map((f) => `${String(f.label).trim()}: ${String(f.value).trim()}`);
+
+  return {
+    name,
+    category: String(categoryName || "General").trim() || "General",
+    purchasePrice,
+    sellingPrice,
+    productImage: asset?.url || "",
+    description: descriptionLines.join("\n"),
+    status: "active",
+  };
+}
 
 const BADGE_CONFIG = {
   IMAGE:   { label: "Image",    bg: "bg-emerald-100", text: "text-emerald-700", dot: "bg-emerald-400" },
@@ -116,8 +260,463 @@ function TypeBadge({ type, size = "sm" }) {
   );
 }
 
+// ─── Dynamic Fields Editor ─────────────────────────────────────────────────────
+function DynamicFieldsEditor({ fields, onChange, errors = {}, onResetDefaults, compact = false }) {
+  const updateField = (id, patch) => {
+    onChange(fields.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  };
+
+  const removeField = (id) => {
+    onChange(fields.filter((f) => f.id !== id));
+  };
+
+  const addCustomField = () => {
+    const newId = `custom_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    onChange([
+      ...fields,
+      { id: newId, label: "Custom Field", value: "", type: "text", isLink: false, placeholder: "Enter value" },
+    ]);
+  };
+
+  const addDefaultField = (def) => {
+    onChange([...fields, { ...def, value: "" }]);
+  };
+
+  const removedDefaults = DEFAULT_MEDIA_FIELDS.filter(
+    (def) => !fields.some((f) => f.id === def.id)
+  );
+
+  const previewText = buildWhatsAppCaption({ fields }, fields, false);
+
+  return (
+    <div className={`space-y-3 ${compact ? "" : "bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4"}`}>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+            Product / Media Details (Customizable)
+          </h4>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Rename any label, cut with ×, or add your own custom field.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {onResetDefaults && (
+            <button
+              type="button"
+              onClick={onResetDefaults}
+              className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition"
+            >
+              Reset Defaults
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={addCustomField}
+            className="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition flex items-center gap-1"
+          >
+            <span>+</span> Add Field
+          </button>
+        </div>
+      </div>
+
+      {fields.length === 0 ? (
+        <div className="text-center py-4 bg-white border border-dashed border-slate-200 rounded-xl text-xs text-slate-400">
+          All fields removed. Click <strong>+ Add Field</strong> or restore a default field below.
+        </div>
+      ) : (
+        <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+          {fields.map((field) => {
+            const err = errors[field.id];
+            return (
+              <div
+                key={field.id}
+                className={`bg-white border rounded-xl p-2.5 transition ${err ? "border-rose-300 bg-rose-50/30" : "border-slate-200/80"}`}
+              >
+                <div className="flex items-center gap-2">
+                  {/* Customizable Label Input */}
+                  <div className="w-[38%] min-w-[115px] flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 focus-within:border-emerald-400 focus-within:ring-1 focus-within:ring-emerald-200">
+                    <svg className="w-3 h-3 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
+                    <input
+                      type="text"
+                      value={field.label}
+                      onChange={(e) => updateField(field.id, { label: e.target.value })}
+                      placeholder="Label name"
+                      className="w-full bg-transparent text-xs font-semibold text-slate-700 outline-none placeholder:text-slate-400"
+                      title="Click to rename label"
+                    />
+                  </div>
+
+                  {/* Value Input */}
+                  <input
+                    type={field.isLink || field.type === "url" ? "url" : field.type === "date" ? "date" : field.type === "number" ? "number" : "text"}
+                    value={field.value}
+                    onChange={(e) => updateField(field.id, { value: e.target.value })}
+                    placeholder={field.placeholder || (field.isLink ? "https://example.com" : `Enter ${field.label || "value"}`)}
+                    className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200 placeholder:text-slate-400"
+                  />
+
+                  {/* Cut / Remove Field Button */}
+                  <button
+                    type="button"
+                    onClick={() => removeField(field.id)}
+                    className="w-7 h-7 flex-shrink-0 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                    title={`Remove "${field.label || "field"}"`}
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                {err && <p className="text-[11px] font-medium text-rose-500 mt-1 px-1">{err}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Restore removed default fields */}
+      {removedDefaults.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap pt-1">
+          <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide mr-1">Restore:</span>
+          {removedDefaults.map((def) => (
+            <button
+              key={def.id}
+              type="button"
+              onClick={() => addDefaultField(def)}
+              className="px-2 py-0.5 text-[11px] font-semibold text-slate-600 bg-white border border-dashed border-slate-300 rounded-full hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 transition"
+            >
+              + {def.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Live WhatsApp Caption Preview */}
+      {previewText && (
+        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+              WhatsApp Share Preview
+            </span>
+          </div>
+          <pre className="text-xs text-slate-700 font-sans whitespace-pre-wrap leading-relaxed">
+            {previewText}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Edit Media Details Modal ──────────────────────────────────────────────────
+function EditMediaDetailsModal({ asset, onClose, onSaved }) {
+  const [fields, setFields] = useState([]);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!asset) return;
+    if (Array.isArray(asset.fields) && asset.fields.length > 0) {
+      setFields(asset.fields.map((f) => ({ ...f })));
+    } else {
+      const tpl = loadSavedFieldTemplate();
+      if (asset.productLink) {
+        setFields(
+          tpl.map((f) => (f.id === "productLink" ? { ...f, value: asset.productLink } : f))
+        );
+      } else {
+        setFields(tpl);
+      }
+    }
+    setErrors({});
+  }, [asset]);
+
+  if (!asset) return null;
+
+  const handleSave = async () => {
+    const valErrors = validateDynamicFields(fields);
+    if (Object.keys(valErrors).length > 0) {
+      setErrors(valErrors);
+      toast.error("Please fix invalid field labels or URLs.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const cleanedFields = fields.map((f) => ({
+        id: f.id,
+        label: String(f.label || "").trim(),
+        value: String(f.value || "").trim(),
+        type: f.isLink || f.type === "url" ? "url" : (f.type || "text"),
+        isLink: Boolean(f.isLink) || f.type === "url",
+      }));
+      const productLink = cleanedFields.find((f) => f.isLink && f.value)?.value || "";
+
+      const { data } = await axios.put(`/media/${asset.id || asset._id}`, {
+        fields: cleanedFields,
+        productLink,
+      });
+
+      if (data?.success && data?.data) {
+        saveFieldTemplate(cleanedFields);
+        onSaved({ ...data.data, id: data.data._id });
+        toast.success("Media details saved!");
+        onClose();
+      } else {
+        toast.error(data?.message || "Failed to save details");
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err?.message || "Failed to save details");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-hidden flex flex-col"
+        style={{ animation: "popIn 0.2s ease" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-slate-100">
+          <div className="min-w-0 pr-3">
+            <h3 className="text-lg font-bold text-slate-900">Edit Media Details</h3>
+            <p className="text-xs text-slate-500 truncate mt-0.5">{asset.name}</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center text-lg transition"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto">
+          <DynamicFieldsEditor
+            fields={fields}
+            onChange={(next) => {
+              setFields(next);
+              if (Object.keys(errors).length) setErrors({});
+            }}
+            errors={errors}
+            onResetDefaults={() => {
+              setFields(DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f })));
+              setErrors({});
+            }}
+          />
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+          <button
+            type="button"
+            onClick={() => shareAssetOnWhatsApp({ ...asset, fields })}
+            className="px-3.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition"
+          >
+            Share on WhatsApp
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition disabled:opacity-60"
+            >
+              {saving ? "Saving..." : "Save Details"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Add To Inventory Product Modal ────────────────────────────────────────────
+function AddToInventoryModal({ asset, categories = [], onClose, onAdded }) {
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("General");
+  const [purchasePrice, setPurchasePrice] = useState("0");
+  const [sellingPrice, setSellingPrice] = useState("0");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!asset) return;
+    const defaultCat = categories[0]?.name || "General";
+    const mapped = buildProductPayloadFromMedia(asset, null, defaultCat);
+    setName(mapped.name);
+    setCategory(mapped.category);
+    setPurchasePrice(String(mapped.purchasePrice));
+    setSellingPrice(String(mapped.sellingPrice));
+  }, [asset, categories]);
+
+  if (!asset) return null;
+
+  const handleCreateProduct = async () => {
+    if (!name.trim()) {
+      toast.error("Product name is required.");
+      return;
+    }
+    if (!category.trim()) {
+      toast.error("Category is required.");
+      return;
+    }
+    const pPrice = parseNumericValue(purchasePrice);
+    const sPrice = parseNumericValue(sellingPrice);
+    const basePayload = buildProductPayloadFromMedia(asset, null, category.trim());
+
+    setSaving(true);
+    try {
+      const { data } = await axios.post("/products", {
+        ...basePayload,
+        name: name.trim(),
+        category: category.trim(),
+        purchasePrice: pPrice,
+        sellingPrice: sPrice,
+      });
+      if (data?.success) {
+        toast.success(`"${name.trim()}" added to Inventory Products!`);
+        onAdded && onAdded(data.data);
+        onClose();
+      } else {
+        toast.error(data?.message || "Failed to add product to Inventory");
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err?.message || "Failed to add product to Inventory");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col"
+        style={{ animation: "popIn 0.2s ease" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-slate-100">
+          <div className="min-w-0 pr-3">
+            <h3 className="text-lg font-bold text-slate-900">Add to Inventory Products</h3>
+            <p className="text-xs text-slate-500 truncate mt-0.5">{asset.name}</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center text-lg transition"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {asset.type === "IMAGE" && asset.url && (
+            <div className="flex items-center gap-3 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5">
+              <img src={getLocalUrl(asset.url)} alt={asset.name} className="w-12 h-12 rounded-lg object-cover border border-slate-200" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-700 truncate">{asset.name}</p>
+                <p className="text-[11px] text-slate-400">Image URL will be attached automatically</p>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Product Name *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Enter product name"
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Category *</label>
+            {categories.length > 0 ? (
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200 bg-white"
+              >
+                {categories.map((cat) => (
+                  <option key={cat._id || cat.name} value={cat.name}>
+                    {cat.name}
+                  </option>
+                ))}
+                {!categories.some((c) => c.name === "General") && (
+                  <option value="General">General</option>
+                )}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="e.g. General"
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Purchase Price</label>
+              <input
+                type="number"
+                min="0"
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Selling Price</label>
+              <input
+                type="number"
+                min="0"
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            SKU &amp; Barcode are auto-generated by Inventory. Extra custom fields (MRP, Expiry, Product Link) are saved in Description.
+          </p>
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50/50">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateProduct}
+            disabled={saving}
+            className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition disabled:opacity-60"
+          >
+            {saving ? "Adding..." : "Add to Inventory"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── AssetCard ─────────────────────────────────────────────────────────────────
-function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPreview }) {
+function AssetCard({ asset, onDeleteRequest, onEditDetails, onAddToInventory, viewMode, selected, onSelect, onPreview }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
   const fi = FILE_ICONS[asset.type] || FILE_ICONS.IMAGE;
@@ -151,7 +750,22 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
         {/* Info */}
         <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onPreview && onPreview(asset)}>
           <p className="text-sm font-bold text-slate-800 truncate group-hover:text-emerald-600 transition-colors">{asset.name}</p>
-          <p className="text-xs text-slate-400 font-medium mt-0.5">{asset.size} • {asset.ext} • {new Date(asset.createdAt || Date.now()).toLocaleDateString()}</p>
+          <p className="text-xs text-slate-400 font-medium mt-0.5 flex items-center gap-2 flex-wrap">
+            <span>{asset.size} • {asset.ext} • {new Date(asset.createdAt || Date.now()).toLocaleDateString()}</span>
+            {Array.isArray(asset.fields) && asset.fields.some((f) => String(f?.value || "").trim()) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditDetails && onEditDetails(asset);
+                }}
+                className="px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300 transition cursor-pointer"
+                title="Click to view & edit details"
+              >
+                {asset.fields.filter((f) => String(f?.value || "").trim()).length} details
+              </button>
+            )}
+          </p>
         </div>
 
         <TypeBadge type={asset.type} />
@@ -166,6 +780,39 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-10 z-30 bg-white border border-slate-100 rounded-2xl shadow-2xl py-1.5 w-44" onMouseLeave={() => setMenuOpen(false)}>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  onEditDetails && onEditDetails(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                Edit Details
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  shareAssetOnWhatsApp(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition"
+              >
+                <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+                Share on WhatsApp
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  onAddToInventory && onAddToInventory(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition"
+              >
+                <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                Add to Inventory
+              </button>
               <a 
                 href={getLocalUrl(asset.url)} 
                 download={asset.name}
@@ -204,7 +851,7 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
   }
 
   return (
-    <div className={`bg-white border rounded-2xl overflow-hidden hover:shadow-xl transition-all duration-300 group relative flex flex-col justify-between ${selected ? "border-emerald-400 ring-2 ring-emerald-200 shadow-md" : "border-slate-200/90 hover:border-emerald-300/80"}`}>
+    <div className={`bg-white border rounded-2xl overflow-visible hover:shadow-xl transition-all duration-300 group relative flex flex-col justify-between ${menuOpen ? "z-40" : ""} ${selected ? "border-emerald-400 ring-2 ring-emerald-200 shadow-md" : "border-slate-200/90 hover:border-emerald-300/80"}`}>
       {/* Checkbox overlay */}
       <button
         onClick={() => onSelect(asset.id)}
@@ -218,7 +865,7 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
       {/* Thumbnail */}
       <div 
         onClick={() => onPreview && onPreview(asset)}
-        className="relative h-44 bg-slate-50 flex items-center justify-center overflow-hidden cursor-pointer group-hover:bg-slate-100/50 transition-colors"
+        className="relative h-44 bg-slate-50 rounded-t-2xl flex items-center justify-center overflow-hidden cursor-pointer group-hover:bg-slate-100/50 transition-colors"
       >
         {previewSrc && asset.type === "IMAGE" && !imgError ? (
           <img 
@@ -270,13 +917,26 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
       </div>
 
       {/* Info row */}
-      <div className="flex items-center justify-between p-3.5 border-t border-slate-100 bg-white">
+      <div className="flex items-center justify-between p-3.5 border-t border-slate-100 bg-white rounded-b-2xl">
         <div className="min-w-0 flex-1 pr-2">
           <p className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-600 transition-colors" title={asset.name}>
             {asset.name}
           </p>
-          <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
-            {asset.size} • <span className="uppercase text-slate-500">{asset.ext}</span>
+          <p className="text-[11px] text-slate-400 font-semibold mt-0.5 flex items-center gap-1.5">
+            <span>{asset.size} • <span className="uppercase text-slate-500">{asset.ext}</span></span>
+            {Array.isArray(asset.fields) && asset.fields.some((f) => String(f?.value || "").trim()) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditDetails && onEditDetails(asset);
+                }}
+                className="px-1.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300 transition cursor-pointer"
+                title="Click to view & edit details"
+              >
+                {asset.fields.filter((f) => String(f?.value || "").trim()).length} details
+              </button>
+            )}
           </p>
         </div>
 
@@ -289,7 +949,40 @@ function AssetCard({ asset, onDeleteRequest, viewMode, selected, onSelect, onPre
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
           </button>
           {menuOpen && (
-            <div className="absolute right-0 bottom-10 z-30 bg-white border border-slate-100 rounded-2xl shadow-2xl py-1.5 w-44" onMouseLeave={() => setMenuOpen(false)}>
+            <div className="absolute right-0 bottom-10 z-50 bg-white border border-slate-100 rounded-2xl shadow-2xl py-1.5 w-44" onMouseLeave={() => setMenuOpen(false)}>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  onEditDetails && onEditDetails(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                Edit Details
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  shareAssetOnWhatsApp(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition"
+              >
+                <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+                Share on WhatsApp
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen(false);
+                  onAddToInventory && onAddToInventory(asset);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition"
+              >
+                <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                Add to Inventory
+              </button>
               <a 
                 href={getLocalUrl(asset.url)} 
                 download={asset.name}
@@ -484,11 +1177,16 @@ const TAB_ACCEPT = {
 };
 
 // ─── Upload Modal ───────────────────────────────────────────────────────────────
-function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets", existingAssets = [] }) {
+function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets", existingAssets = [], categories = [] }) {
   const [dragOver, setDragOver] = useState(false);
   const [uploadFiles, setUploadFiles] = useState([]);
   const [completedCount, setCompletedCount] = useState(0); // files that finished (success OR error)
   const [successAssets, setSuccessAssets] = useState([]);  // only successfully uploaded assets
+  const [customFields, setCustomFields] = useState(() => loadSavedFieldTemplate());
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [addToInventory, setAddToInventory] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState("General");
   const fileInputRef = useRef();
   const rollingBackRef = useRef(false);
 
@@ -497,8 +1195,15 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
       setUploadFiles([]);
       setCompletedCount(0);
       setSuccessAssets([]);
+      setFieldErrors({});
+      setSavingDetails(false);
+      setAddToInventory(false);
+    } else {
+      setCustomFields(loadSavedFieldTemplate());
+      setFieldErrors({});
+      setSelectedCategory(categories[0]?.name || "General");
     }
-  }, [open]);
+  }, [open, categories]);
 
   const handleFiles = (files) => {
     const incoming = Array.from(files || []);
@@ -571,13 +1276,123 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
     }
   }, []);
 
-  const handleDone = () => {
+  const handleDone = async () => {
     const validAssets = successAssets.filter(Boolean);
+    if (validAssets.length === 0) {
+      onUploadComplete([]);
+      onClose();
+      return;
+    }
+
+    const syncAssetsToInventory = async (assetsToSync, fieldsForSync) => {
+      if (!addToInventory || assetsToSync.length === 0) return { added: 0, failed: 0, lastError: "" };
+      let added = 0;
+      let failed = 0;
+      let lastError = "";
+      await Promise.all(
+        assetsToSync.map(async (asset) => {
+          try {
+            const payload = buildProductPayloadFromMedia(asset, fieldsForSync, selectedCategory);
+            const { data } = await axios.post("/products", payload);
+            if (data?.success) added += 1;
+            else {
+              failed += 1;
+              lastError = data?.message || "Failed to add product";
+            }
+          } catch (err) {
+            failed += 1;
+            lastError = err?.response?.data?.message || err?.message || "Failed to add product";
+          }
+        })
+      );
+      return { added, failed, lastError };
+    };
+
+    const hasAnyValue = customFields.some((f) => String(f?.value || "").trim());
+    if (customFields.length > 0 && hasAnyValue) {
+      const valErrors = validateDynamicFields(customFields);
+      if (Object.keys(valErrors).length > 0) {
+        setFieldErrors(valErrors);
+        toast.error("Please fix invalid field labels or Product Link URL.");
+        return;
+      }
+
+      const cleanedFields = customFields.map((f) => ({
+        id: f.id,
+        label: String(f.label || "").trim(),
+        value: String(f.value || "").trim(),
+        type: f.isLink || f.type === "url" ? "url" : (f.type || "text"),
+        isLink: Boolean(f.isLink) || f.type === "url",
+      }));
+      const productLink = cleanedFields.find((f) => f.isLink && f.value)?.value || "";
+
+      setSavingDetails(true);
+      try {
+        saveFieldTemplate(cleanedFields);
+        let failedDetailsCount = 0;
+        let lastDetailsError = "";
+        const updatedAssets = await Promise.all(
+          validAssets.map(async (asset) => {
+            try {
+              const { data } = await axios.put(`/media/${asset._id || asset.id}`, {
+                fields: cleanedFields,
+                productLink,
+              });
+              if (data?.success && data?.data) {
+                return data.data;
+              }
+              failedDetailsCount += 1;
+              lastDetailsError = data?.message || "Failed to save details";
+              return asset;
+            } catch (err) {
+              failedDetailsCount += 1;
+              lastDetailsError = err?.response?.data?.message || err?.message || "Failed to save details";
+              return asset;
+            }
+          })
+        );
+        const invResult = await syncAssetsToInventory(updatedAssets, cleanedFields);
+        onUploadComplete(updatedAssets);
+        onClose();
+        if (failedDetailsCount > 0) {
+          toast.error(`${updatedAssets.length} file(s) uploaded, but details failed for ${failedDetailsCount}: ${lastDetailsError}`);
+        } else {
+          toast.success(`${updatedAssets.length} file(s) uploaded with details!`);
+        }
+        if (invResult.added > 0) {
+          toast.success(`${invResult.added} product(s) added to Inventory!`);
+        }
+        if (invResult.failed > 0) {
+          toast.error(`Inventory sync failed for ${invResult.failed}: ${invResult.lastError}`);
+        }
+        return;
+      } finally {
+        setSavingDetails(false);
+      }
+    }
+
+    if (addToInventory) {
+      setSavingDetails(true);
+      try {
+        const invResult = await syncAssetsToInventory(validAssets, []);
+        onUploadComplete(validAssets);
+        onClose();
+        toast.success(`${validAssets.length} file(s) uploaded successfully!`);
+        if (invResult.added > 0) {
+          toast.success(`${invResult.added} product(s) added to Inventory!`);
+        }
+        if (invResult.failed > 0) {
+          toast.error(`Inventory sync failed for ${invResult.failed}: ${invResult.lastError}`);
+        }
+        return;
+      } finally {
+        setSavingDetails(false);
+      }
+    }
+
     onUploadComplete(validAssets);
     onClose();
-    if (validAssets.length > 0) {
-      toast.success(`${validAssets.length} file(s) uploaded successfully!`);
-    }
+    toast.success(`${validAssets.length} file(s) uploaded successfully!`);
   };
 
   const handleRequestClose = async () => {
@@ -612,7 +1427,9 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/30 backdrop-blur-sm" onClick={handleRequestClose}>
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-hidden flex flex-col"
+        className={`bg-white rounded-2xl shadow-2xl w-full max-h-[92vh] overflow-hidden flex flex-col transition-all duration-200 ${
+          uploadFiles.length > 0 ? "max-w-2xl" : "max-w-lg"
+        }`}
         style={{ animation: "popIn 0.25s ease" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -681,7 +1498,7 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
                   </span>
                 )}
               </div>
-              <div className="space-y-3 max-h-56 sm:max-h-64 overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-44 overflow-y-auto pr-1">
                 {uploadFiles.map((entry) => (
                   <UploadFileRow
                     key={entry.id}
@@ -690,6 +1507,69 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
                     onCompleted={handleFileCompleted}
                   />
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Customizable Product / Media Fields (opens automatically once a file is selected) */}
+          {uploadFiles.length > 0 && (
+            <div className="mb-5 space-y-3">
+              <DynamicFieldsEditor
+                fields={customFields}
+                onChange={(next) => {
+                  setCustomFields(next);
+                  if (Object.keys(fieldErrors).length) setFieldErrors({});
+                }}
+                errors={fieldErrors}
+                onResetDefaults={() => {
+                  setCustomFields(DEFAULT_MEDIA_FIELDS.map((f) => ({ ...f })));
+                  setFieldErrors({});
+                }}
+              />
+
+              {/* Also add to Inventory Products toggle */}
+              <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={addToInventory}
+                    onChange={(e) => setAddToInventory(e.target.checked)}
+                    className="w-4 h-4 rounded border-blue-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">Also add to Inventory Products</p>
+                    <p className="text-[11px] text-slate-500">Creates product with image, prices &amp; custom details</p>
+                  </div>
+                </label>
+
+                {addToInventory && (
+                  <div className="sm:w-48">
+                    {categories.length > 0 ? (
+                      <select
+                        value={selectedCategory}
+                        onChange={(e) => setSelectedCategory(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-blue-200 rounded-xl outline-none focus:border-emerald-400"
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat._id || cat.name} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                        {!categories.some((c) => c.name === "General") && (
+                          <option value="General">General</option>
+                        )}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={selectedCategory}
+                        onChange={(e) => setSelectedCategory(e.target.value)}
+                        placeholder="Category (e.g. General)"
+                        className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-blue-200 rounded-xl outline-none focus:border-emerald-400"
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -704,14 +1584,18 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
             </button>
             <button
               onClick={handleDone}
-              disabled={!allDone}
+              disabled={!allDone || savingDetails}
               className={`px-6 py-2 text-sm font-semibold rounded-xl transition ${
-                allDone
+                allDone && !savingDetails
                   ? "bg-green-500 hover:bg-green-600 text-white shadow-sm"
                   : "bg-gray-100 text-gray-400 cursor-not-allowed"
               }`}
             >
-              {allDone ? `Done (${successAssets.filter(Boolean).length} uploaded)` : "Done"}
+              {savingDetails
+                ? "Saving..."
+                : allDone
+                ? `Done (${successAssets.filter(Boolean).length} uploaded)`
+                : "Done"}
             </button>
           </div>
         </div>
@@ -734,6 +1618,18 @@ export default function MediaGallery() {
   const [showUpload, setShowUpload] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);   // asset to confirm delete
   const [selectedIds, setSelectedIds] = useState([]);        // bulk selection
+  const [categories, setCategories] = useState([]);
+
+  const fetchCategories = async () => {
+    try {
+      const { data } = await axios.get("/categories");
+      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
+      setCategories(list);
+    } catch {
+      // Categories are optional fallback to text input
+      setCategories([]);
+    }
+  };
 
   const fetchMedia = async () => {
     try {
@@ -753,6 +1649,7 @@ export default function MediaGallery() {
 
   useEffect(() => {
     fetchMedia();
+    fetchCategories();
   }, []);
 
   useEffect(() => {
@@ -805,7 +1702,14 @@ export default function MediaGallery() {
       activeTab === "Videos"    ? a.type === "VIDEO" :
       activeTab === "Documents" ? (a.type === "PDF" || a.type === "ARCHIVE") :
       activeTab === "Audio"     ? a.type === "AUDIO" : true;
-    const matchSearch = a.name.toLowerCase().includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q ||
+      a.name.toLowerCase().includes(q) ||
+      (a.productLink && a.productLink.toLowerCase().includes(q)) ||
+      (Array.isArray(a.fields) && a.fields.some((f) =>
+        String(f?.label || "").toLowerCase().includes(q) ||
+        String(f?.value || "").toLowerCase().includes(q)
+      ));
     return matchTab && matchSearch;
   });
 
@@ -835,6 +1739,17 @@ export default function MediaGallery() {
   };
 
   const [previewModalAsset, setPreviewModalAsset] = useState(null);
+  const [editDetailsAsset, setEditDetailsAsset] = useState(null);
+  const [inventoryTargetAsset, setInventoryTargetAsset] = useState(null);
+
+  const handleDetailsSaved = (updatedAsset) => {
+    setAssets((prev) =>
+      prev.map((a) => (a.id === updatedAsset.id || a._id === updatedAsset._id ? updatedAsset : a))
+    );
+    if (previewModalAsset && (previewModalAsset.id === updatedAsset.id || previewModalAsset._id === updatedAsset._id)) {
+      setPreviewModalAsset(updatedAsset);
+    }
+  };
 
   return (
     <>
@@ -849,12 +1764,25 @@ export default function MediaGallery() {
         onCancel={() => setDeleteTarget(null)}
       />
 
+      <EditMediaDetailsModal
+        asset={editDetailsAsset}
+        onClose={() => setEditDetailsAsset(null)}
+        onSaved={handleDetailsSaved}
+      />
+
+      <AddToInventoryModal
+        asset={inventoryTargetAsset}
+        categories={categories}
+        onClose={() => setInventoryTargetAsset(null)}
+      />
+
       <UploadModal
         open={showUpload}
         onClose={() => setShowUpload(false)}
         onUploadComplete={handleUploadComplete}
         activeTab={activeTab}
         existingAssets={assets}
+        categories={categories}
       />
 
       {/* ── PREVIEW LIGHTBOX MODAL ── */}
@@ -877,6 +1805,27 @@ export default function MediaGallery() {
                 </h3>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInventoryTargetAsset(previewModalAsset)}
+                  className="px-3 py-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 bg-blue-50 border border-blue-200 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+                >
+                  Add to Inventory
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditDetailsAsset(previewModalAsset)}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-emerald-600 bg-white border border-slate-200 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+                >
+                  Edit Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shareAssetOnWhatsApp(previewModalAsset)}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition flex items-center gap-1.5 shadow-sm"
+                >
+                  Share on WhatsApp
+                </button>
                 <a 
                   href={getLocalUrl(previewModalAsset.url)} 
                   download={previewModalAsset.name} 
@@ -938,6 +1887,54 @@ export default function MediaGallery() {
                 </div>
               )}
             </div>
+
+            {/* Saved Dynamic Details Panel */}
+            {Array.isArray(previewModalAsset.fields) && previewModalAsset.fields.some((f) => String(f?.value || "").trim()) && (
+              <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/70">
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Media Details
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const caption = buildWhatsAppCaption(previewModalAsset, null, true);
+                      navigator.clipboard.writeText(caption);
+                      toast.success("WhatsApp caption copied!");
+                    }}
+                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition"
+                  >
+                    Copy WhatsApp Caption
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {previewModalAsset.fields
+                    .filter((f) => String(f?.value || "").trim())
+                    .map((f) => (
+                      <div key={f.id} className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 truncate">
+                          {f.label}
+                        </p>
+                        {f.isLink || f.type === "url" ? (
+                          <a
+                            href={f.value}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-emerald-600 hover:underline truncate block mt-0.5"
+                            title={f.value}
+                          >
+                            {f.value}
+                          </a>
+                        ) : (
+                          <p className="text-xs font-bold text-slate-800 truncate mt-0.5" title={f.value}>
+                            {f.value}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
 
             {/* Modal Footer */}
             <div className="px-6 py-3 border-t border-slate-100 bg-white flex items-center justify-between text-xs text-slate-400 font-medium">
@@ -1133,6 +2130,8 @@ export default function MediaGallery() {
                       selected={selectedIds.includes(asset.id)} 
                       onSelect={handleSelect}
                       onPreview={setPreviewModalAsset}
+                      onEditDetails={setEditDetailsAsset}
+                      onAddToInventory={setInventoryTargetAsset}
                     />
                   ))}
                 </>
@@ -1156,6 +2155,8 @@ export default function MediaGallery() {
                       selected={selectedIds.includes(asset.id)} 
                       onSelect={handleSelect}
                       onPreview={setPreviewModalAsset}
+                      onEditDetails={setEditDetailsAsset}
+                      onAddToInventory={setInventoryTargetAsset}
                     />
                   ))}
                   {filtered.length === 0 && (
