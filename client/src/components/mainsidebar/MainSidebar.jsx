@@ -64,20 +64,11 @@ const MENU_ITEMS = [
         isSubmenu: true,
         children: [
           { title: "Payment list", path: "/admin/commerce/payments", icon: "feather:dollar-sign" },
-          { title: "Product list", path: "/admin/commerce/products", icon: "feather:package" },
-          { title: "Inventory", path: "/admin/commerce/inventory", icon: "feather:archive" }, 
-        ],
-      },
-      { title: "Automation", path: "/admin/automation", icon: "feather:cpu" },
-      { title: "Developer API", path: "/admin/developer/api", icon: "feather:code" },
-      {
-        title: "Inventory Management",
-        icon: "feather:archive",
-        isSubmenu: true,
-        children: [
+          { title: "WhatsApp Catalog", path: "/admin/commerce/products", icon: "feather:package" },
+          { title: "Commerce Inventory", path: "/admin/commerce/inventory", icon: "feather:archive" },
           { title: "Categories", path: "/admin/inventory/categories", icon: "feather:layers" },
           { title: "Products", path: "/admin/inventory/products", icon: "feather:box" },
-          { title: "Inventory", path: "/admin/inventory/logs", icon: "feather:clipboard" },
+          { title: "Stock Logs", path: "/admin/inventory/logs", icon: "feather:clipboard" },
           { title: "Suppliers", path: "/admin/purchase/suppliers", icon: "feather:truck" },
           { title: "Purchase Bills", path: "/admin/purchase/bills", icon: "feather:file-plus" },
           { title: "Customers", path: "/admin/sales/customers", icon: "feather:users" },
@@ -89,6 +80,8 @@ const MENU_ITEMS = [
           { title: "Billing Settings", path: "/admin/billing/settings", icon: "feather:credit-card" },
         ],
       },
+      { title: "Automation", path: "/admin/automation", icon: "feather:cpu" },
+      { title: "Developer API", path: "/admin/developer/api", icon: "feather:code" },
       { title: "App integration", path: "/admin/integration/apps", icon: "feather:link" },
       {
         title: "Settings",
