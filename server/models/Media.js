@@ -1,5 +1,32 @@
 const mongoose = require('mongoose');
 
+const mediaFieldSchema = new mongoose.Schema({
+  id: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  label: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  value: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  type: {
+    type: String,
+    enum: ['text', 'number', 'date', 'url'],
+    default: 'text',
+  },
+  isLink: {
+    type: Boolean,
+    default: false,
+  },
+}, { _id: false });
+
 const mediaSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -38,6 +65,15 @@ const mediaSchema = new mongoose.Schema({
   whatsappMediaId: {
     type: String,
     default: null,
+  },
+  fields: {
+    type: [mediaFieldSchema],
+    default: [],
+  },
+  productLink: {
+    type: String,
+    default: '',
+    trim: true,
   },
   user: {
     type: mongoose.Schema.ObjectId,
