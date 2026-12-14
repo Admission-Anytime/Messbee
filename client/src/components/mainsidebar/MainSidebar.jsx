@@ -68,16 +68,24 @@ const MENU_ITEMS = [
           { title: "Commerce Inventory", path: "/admin/commerce/inventory", icon: "feather:archive" },
           { title: "Categories", path: "/admin/inventory/categories", icon: "feather:layers" },
           { title: "Products", path: "/admin/inventory/products", icon: "feather:box" },
+          { title: "Warehouses", path: "/admin/inventory/warehouses", icon: "feather:map-pin" },
+          { title: "Batches & Expiry", path: "/admin/inventory/batches", icon: "feather:calendar" },
+          { title: "Stock Transfers", path: "/admin/inventory/transfers", icon: "feather:repeat" },
+          { title: "Stock Count", path: "/admin/inventory/counts", icon: "feather:clipboard" },
           { title: "Stock Logs", path: "/admin/inventory/logs", icon: "feather:clipboard" },
           { title: "Suppliers", path: "/admin/purchase/suppliers", icon: "feather:truck" },
+          { title: "Purchase Workflow", path: "/admin/purchase/workflow", icon: "feather:clipboard" },
           { title: "Purchase Bills", path: "/admin/purchase/bills", icon: "feather:file-plus" },
           { title: "Customers", path: "/admin/sales/customers", icon: "feather:users" },
+          { title: "Sales Workflow", path: "/admin/sales/workflow", icon: "feather:clipboard" },
+          { title: "POS", path: "/admin/sales/pos", icon: "feather:shopping-cart" },
           { title: "Sales Bills", path: "/admin/sales/invoices", icon: "feather:dollar-sign" },
           { title: "Sales Report", path: "/admin/billing/reports/sales", icon: "feather:trending-up" },
           { title: "Purchase Report", path: "/admin/billing/reports/purchase", icon: "feather:trending-down" },
           { title: "Inventory Report", path: "/admin/billing/reports/inventory", icon: "feather:bar-chart-2" },
           { title: "GST Report", path: "/admin/billing/reports/gst", icon: "feather:percent" },
           { title: "Billing Settings", path: "/admin/billing/settings", icon: "feather:credit-card" },
+          { title: "Accounting", path: "/admin/accounting", icon: "feather:book-open" },
         ],
       },
       { title: "Automation", path: "/admin/automation", icon: "feather:cpu" },
@@ -212,7 +220,9 @@ const SidebarItem = ({ item, unreadCount, isActive, isExpanded, openSubmenu, act
   if (item.isSubmenu) {
     return (
       <div className="mb-1">
-        <div 
+        <button
+          type="button"
+          aria-expanded={isOpen}
           onClick={() => {
             if (isMetaRestricted) {
               promptUpgrade({
@@ -224,8 +234,8 @@ const SidebarItem = ({ item, unreadCount, isActive, isExpanded, openSubmenu, act
               return;
             }
             onToggle(item.title);
-          }} 
-          className={`group flex items-center justify-between px-4 py-3 cursor-pointer transition-all duration-200 ${isChildActive ? activeClass : inactiveClass}`}
+          }}
+          className={`w-full group flex items-center justify-between px-4 py-3 cursor-pointer transition-all duration-200 ${isChildActive ? activeClass : inactiveClass}`}
         >
           <div className="flex items-center gap-3 overflow-hidden">
             <Icon icon={item.icon} className={`w-5 h-5 min-w-[20px] transition-colors ${isChildActive ? "text-[#10B981]" : "text-slate-500 group-hover:text-black"}`} />
@@ -235,9 +245,9 @@ const SidebarItem = ({ item, unreadCount, isActive, isExpanded, openSubmenu, act
             {isPlanLocked && <Icon icon="feather:lock" className="w-3.5 h-3.5 text-amber-500" title={isMetaRestricted ? "Meta Business Account Required" : "Upgrade Plan Required"} />}
             <Icon icon="feather:chevron-down" className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
           </div>
-        </div>
-        <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"}`}>
-          <div className="bg-white py-1 space-y-0.5 border-l border-slate-100 ml-6 pl-2">
+        </button>
+        <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? "max-h-[55vh] opacity-100" : "max-h-0 opacity-0 pointer-events-none"}`}>
+          <div className="bg-white py-1 space-y-0.5 border-l border-slate-100 ml-6 pl-2 max-h-[55vh] overflow-y-auto sidebar-scroll">
             {item.children.map((sub, idx) => {
               const subFeature = SUBITEM_PLAN_FEATURES[sub.path];
               const isSubMetaRestricted = isFreeTier && (sub.path.includes("/templates") || sub.path === "/admin/settings/onboarding");
@@ -351,12 +361,8 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
   const isActive = (path) => location.pathname === path;
   const handleSubmenuToggle = (title) => setOpenSubmenu((prev) => (prev === title ? "" : title));
 
-  // Auto-open submenu based on URL
-  useEffect(() => {
-    const paths = ["templates", "contacts", "commerce", "plan", "help", "analytic", "settings", "inventory", "purchase", "sales", "billing"];
-    const labels = ["Templates", "Contacts & CRM", "Commerce", "Plan & Pricing", "Help & Support", "Analytics", "Settings", "Inventory Management", "Inventory Management", "Inventory Management", "Inventory Management"];
-    paths.forEach((p, i) => { if (location.pathname.includes(`/admin/${p}`)) setOpenSubmenu(labels[i]); });
-  }, [location.pathname]);
+  // Submenus are controlled only by explicit menu clicks.
+  // Route changes must not automatically switch/open another submenu.
 
   // Click Outside logic for Profile Popup
   useEffect(() => {
@@ -562,7 +568,7 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
           {filteredMenuItems.map((section, idx) => (
             <div key={idx} className="mb-4">
               {section.items.map((item, i) => (
-                <SidebarItem key={i} item={item} unreadCount={unreadCount} isActive={isActive} isExpanded={isOpen} openSubmenu={openSubmenu} onToggle={handleSubmenuToggle} activeFloating={activeFloating} onFloatingToggle={handleFloatingToggle} />
+                <SidebarItem key={item.title || i} item={item} unreadCount={unreadCount} isActive={isActive} isExpanded={isOpen} openSubmenu={openSubmenu} onToggle={handleSubmenuToggle} activeFloating={activeFloating} onFloatingToggle={handleFloatingToggle} />
               ))}
             </div>
           ))}

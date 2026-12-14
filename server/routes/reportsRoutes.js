@@ -4,7 +4,8 @@ const { protect } = require('../middleware/auth');
 const {
   getDashboardStats,
   getSalesReport,
-  getPurchaseReport
+  getPurchaseReport,
+  getInventoryReport
 } = require('../controllers/reportsController');
 
 router.use(protect);
@@ -12,5 +13,6 @@ router.use(protect);
 router.get('/dashboard', getDashboardStats);
 router.get('/sales', getSalesReport);
 router.get('/purchases', getPurchaseReport);
+router.get('/inventory', getInventoryReport);
 
 module.exports = router;

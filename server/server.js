@@ -301,8 +301,16 @@ app.use('/api/products', require('./routes/productRoutes'));
 app.use('/api/suppliers', require('./routes/supplierRoutes'));
 app.use('/api/customers', require('./routes/customerRoutes'));
 app.use('/api/purchases', require('./routes/purchaseRoutes'));
+app.use('/api/purchase-workflow', require('./routes/purchaseWorkflowRoutes'));
 app.use('/api/sales', require('./routes/salesRoutes'));
+app.use('/api/sales-workflow', require('./routes/salesWorkflowRoutes'));
+app.use('/api/customer-finance', require('./routes/customerFinanceRoutes'));
+app.use('/api/accounting', require('./routes/accountingRoutes'));
 app.use('/api/inventory', require('./routes/inventoryRoutes'));
+app.use('/api/warehouses', require('./routes/warehouseRoutes'));
+app.use('/api/batches', require('./routes/batchRoutes'));
+app.use('/api/stock-transfers', require('./routes/stockTransferRoutes'));
+app.use('/api/stock-counts', require('./routes/stockCountRoutes'));
 app.use('/api/reports', require('./routes/reportsRoutes'));
 
 // ================== UNIVERSAL SLOT BOOKING ENGINE ==================

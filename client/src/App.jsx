@@ -98,6 +98,14 @@ const SalesModule = lazy(() => import("./pages/inventory_billing/SalesModule"));
 const InventoryDashboard = lazy(() => import("./pages/inventory_billing/InventoryDashboard"));
 const ReportsDashboard = lazy(() => import("./pages/inventory_billing/ReportsDashboard"));
 const BillingSettings = lazy(() => import("./pages/inventory_billing/BillingSettings"));
+const WarehouseManagement = lazy(() => import("./pages/inventory_billing/WarehouseManagement"));
+const BatchManagement = lazy(() => import("./pages/inventory_billing/BatchManagement"));
+const StockTransfer = lazy(() => import("./pages/inventory_billing/StockTransfer"));
+const StockCount = lazy(() => import("./pages/inventory_billing/StockCount"));
+const PurchaseWorkflow = lazy(() => import("./pages/inventory_billing/PurchaseWorkflow"));
+const SalesWorkflow = lazy(() => import("./pages/inventory_billing/SalesWorkflow"));
+const POS = lazy(() => import("./pages/inventory_billing/POS"));
+const Accounting = lazy(() => import("./pages/inventory_billing/Accounting"));
 
 // --- LAZY LOADED PROFILE ---
 const UserProfile = lazy(() => import("./pages/profile/UserProfile"));
@@ -498,13 +506,21 @@ function App() {
           {/* INVENTORY & BILLING ROUTES */}
           <Route path="/admin/inventory/categories" element={<CategoryManagement />} />
           <Route path="/admin/inventory/products" element={<ProductManagement />} />
+          <Route path="/admin/inventory/warehouses" element={<WarehouseManagement />} />
+          <Route path="/admin/inventory/batches" element={<BatchManagement />} />
+          <Route path="/admin/inventory/transfers" element={<StockTransfer />} />
+          <Route path="/admin/inventory/counts" element={<StockCount />} />
           <Route path="/admin/inventory/logs" element={<InventoryDashboard />} />
           <Route path="/admin/purchase/suppliers" element={<SupplierManagement />} />
+          <Route path="/admin/purchase/workflow" element={<PurchaseWorkflow />} />
           <Route path="/admin/purchase/bills" element={<PurchaseModule />} />
           <Route path="/admin/sales/customers" element={<CustomerManagement />} />
+          <Route path="/admin/sales/workflow" element={<SalesWorkflow />} />
+          <Route path="/admin/sales/pos" element={<POS />} />
           <Route path="/admin/sales/invoices" element={<SalesModule />} />
           <Route path="/admin/billing/reports/:tab?" element={<ReportsDashboard />} />
           <Route path="/admin/billing/settings" element={<BillingSettings />} />
+          <Route path="/admin/accounting" element={<Accounting />} />
 
           {/* 12. Plan & Pricing */}
           <Route path="/admin/plan/upgrade" element={<UpgradePlan />} />

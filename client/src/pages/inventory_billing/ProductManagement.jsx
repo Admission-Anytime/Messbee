@@ -18,7 +18,8 @@ const ProductManagement = () => {
   const [formData, setFormData] = useState({
     name: '', sku: '', barcode: '', category: '', brand: '', description: '',
     purchasePrice: 0, sellingPrice: 0, gstPercentage: 18, hsnCode: '', unit: 'pcs',
-    minimumStock: 10, currentStock: 0, status: 'active'
+    minimumStock: 10, currentStock: 0, status: 'active',
+    trackBatch: false, trackExpiry: false, trackSerial: false, variants: []
   });
 
   const fetchProducts = async () => {
@@ -149,7 +150,7 @@ const ProductManagement = () => {
           <button 
             onClick={() => { 
               setEditId(null); 
-              setFormData({ name: '', sku: '', barcode: '', category: '', brand: '', description: '', purchasePrice: 0, sellingPrice: 0, gstPercentage: 18, hsnCode: '', unit: 'pcs', minimumStock: 10, currentStock: 0, status: 'active' }); 
+              setFormData({ name: '', sku: '', barcode: '', category: '', brand: '', description: '', purchasePrice: 0, sellingPrice: 0, gstPercentage: 18, hsnCode: '', unit: 'pcs', minimumStock: 10, currentStock: 0, status: 'active', trackBatch: false, trackExpiry: false, trackSerial: false, variants: [] });
               setIsModalOpen(true); 
             }}
             className="bg-[#10B981] hover:bg-[#059669] text-white px-4 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 transition-all shadow-sm"
@@ -214,7 +215,7 @@ const ProductManagement = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-2">
-                      <button onClick={() => { setEditId(prod._id); setFormData({...prod, category: prod.category?._id}); setIsModalOpen(true); }} className="text-sm font-semibold text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors">Edit</button>
+                      <button onClick={() => { setEditId(prod._id); setFormData({...prod, category: prod.category?._id, variants: prod.variants || [], trackBatch: Boolean(prod.trackBatch), trackExpiry: Boolean(prod.trackExpiry), trackSerial: Boolean(prod.trackSerial)}); setIsModalOpen(true); }} className="text-sm font-semibold text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors">Edit</button>
                       <button onClick={() => setDeleteTarget(prod)} className="text-sm font-semibold text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50 transition-colors">Delete</button>
                     </td>
                   </tr>
@@ -330,6 +331,106 @@ const ProductManagement = () => {
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Description</label>
                 <textarea value={formData.description} onChange={e=>setFormData({...formData, description:e.target.value})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800" rows="2" placeholder="Product details..."></textarea>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-4">
+                <h3 className="text-sm font-bold text-slate-800 mb-3">Inventory Tracking</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    ['trackBatch', 'Track batches'],
+                    ['trackExpiry', 'Track expiry'],
+                    ['trackSerial', 'Track serial numbers']
+                  ].map(([field, label]) => (
+                    <label key={field} className="flex items-center gap-2 text-sm text-slate-700 border border-slate-200 rounded-lg px-3 py-2">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(formData[field])}
+                        onChange={event => setFormData({...formData, [field]: event.target.checked})}
+                        className="accent-emerald-600"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800">Product Variants</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">Size, color, model or other sellable variants</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({
+                      ...formData,
+                      variants: [
+                        ...(formData.variants || []),
+                        { name: '', sku: '', barcode: '', purchasePrice: formData.purchasePrice || 0, sellingPrice: formData.sellingPrice || 0, currentStock: 0, status: 'active', attributes: {} }
+                      ]
+                    })}
+                    className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg"
+                  >
+                    + Add Variant
+                  </button>
+                </div>
+                {(formData.variants || []).length === 0 ? (
+                  <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg p-4 text-center">No variants configured</p>
+                ) : (
+                  <div className="space-y-3">
+                    {formData.variants.map((variant, index) => (
+                      <div key={index} className="grid grid-cols-1 sm:grid-cols-6 gap-2 p-3 bg-slate-50 rounded-lg">
+                        <input
+                          value={variant.name || ''}
+                          onChange={event => {
+                            const variants = [...formData.variants];
+                            variants[index] = {...variant, name: event.target.value};
+                            setFormData({...formData, variants});
+                          }}
+                          placeholder="Variant name"
+                          className="sm:col-span-2 px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                        />
+                        <input
+                          value={variant.sku || ''}
+                          onChange={event => {
+                            const variants = [...formData.variants];
+                            variants[index] = {...variant, sku: event.target.value};
+                            setFormData({...formData, variants});
+                          }}
+                          placeholder="Variant SKU"
+                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                        />
+                        <input
+                          type="number"
+                          value={variant.sellingPrice ?? 0}
+                          onChange={event => {
+                            const variants = [...formData.variants];
+                            variants[index] = {...variant, sellingPrice: Number(event.target.value)};
+                            setFormData({...formData, variants});
+                          }}
+                          placeholder="Sell ₹"
+                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                        />
+                        <input
+                          type="number"
+                          value={variant.currentStock ?? 0}
+                          onChange={event => {
+                            const variants = [...formData.variants];
+                            variants[index] = {...variant, currentStock: Number(event.target.value)};
+                            setFormData({...formData, variants});
+                          }}
+                          placeholder="Stock"
+                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setFormData({...formData, variants: formData.variants.filter((_, variantIndex) => variantIndex !== index)})}
+                          className="text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100">
                 <button type="button" onClick={()=>setIsModalOpen(false)} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">Cancel</button>
