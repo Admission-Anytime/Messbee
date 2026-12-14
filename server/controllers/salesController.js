@@ -1,6 +1,8 @@
 const Sales = require('../models/Sales');
 const Product = require('../models/Product');
 const InventoryLog = require('../models/InventoryLog');
+const Warehouse = require('../models/Warehouse');
+const StockBalance = require('../models/StockBalance');
 const mongoose = require('mongoose');
 
 exports.getSales = async (req, res) => {
@@ -64,6 +66,12 @@ exports.createSale = async (req, res) => {
       throw new Error('At least one product is required in the sales invoice');
     }
 
+    const paidAmount = Number(req.body.paidAmount) || 0;
+    const grandTotal = Number(req.body.grandTotal) || 0;
+    req.body.paidAmount = paidAmount;
+    req.body.balanceAmount = Math.max(grandTotal - paidAmount, 0);
+    req.body.paymentStatus = req.body.balanceAmount === 0 ? 'paid' : (paidAmount > 0 ? 'partially_paid' : 'unpaid');
+
     // Pre-check stock for all products to prevent negative stock
     for (const item of req.body.products) {
       const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
@@ -81,6 +89,21 @@ exports.createSale = async (req, res) => {
     }
 
     const sale = await Sales.create([req.body], { session });
+    let warehouse = await Warehouse.findOne({ tenantId, status: 'active', isPrimary: true }).session(session);
+    if (!warehouse) {
+      warehouse = await Warehouse.findOne({ tenantId, status: 'active' }).sort({ createdAt: 1 }).session(session);
+    }
+    if (!warehouse) {
+      const createdWarehouse = await Warehouse.create([{
+        tenantId,
+        name: 'Main Warehouse',
+        code: 'MAIN',
+        type: 'main',
+        isPrimary: true,
+        status: 'active'
+      }], { session });
+      warehouse = createdWarehouse[0];
+    }
 
     for (const item of req.body.products) {
       const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
@@ -91,6 +114,12 @@ exports.createSale = async (req, res) => {
         product._id,
         { $inc: { currentStock: -item.quantity } },
         { session, new: true }
+      );
+
+      await StockBalance.findOneAndUpdate(
+        { tenantId, warehouse: warehouse._id, product: product._id },
+        { $inc: { quantity: -item.quantity } },
+        { upsert: true, setDefaultsOnInsert: true, session, new: true }
       );
 
       await InventoryLog.create([{

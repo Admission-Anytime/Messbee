@@ -15,6 +15,20 @@ const ReportsDashboard = () => {
   const [salesReport, setSalesReport] = useState([]);
   const [purchaseReport, setPurchaseReport] = useState([]);
   const [products, setProducts] = useState([]);
+  const [inventoryReport, setInventoryReport] = useState({
+    summary: {
+      totalProducts: 0,
+      totalUnits: 0,
+      purchaseValuation: 0,
+      sellingValuation: 0,
+      lowStockCount: 0,
+      outOfStockCount: 0,
+      warehouseCount: 0
+    },
+    inventoryItems: [],
+    warehouseSummary: [],
+    batchSummary: { expired: [], expiring30: [], expiring60: [], expiring90: [], healthy: [] }
+  });
 
   useEffect(() => {
     fetchDashboardData();
@@ -22,16 +36,18 @@ const ReportsDashboard = () => {
 
   const fetchDashboardData = async () => {
     try {
-      const [statsRes, salesRes, purchaseRes, productsRes] = await Promise.all([
+      const [statsRes, salesRes, purchaseRes, productsRes, inventoryRes] = await Promise.all([
         axios.get('/reports/dashboard', { withCredentials: true }),
         axios.get('/reports/sales', { withCredentials: true }),
         axios.get('/reports/purchases', { withCredentials: true }),
-        axios.get('/products?limit=1000', { withCredentials: true }).catch(() => ({ data: { data: [] } }))
+        axios.get('/products?limit=1000', { withCredentials: true }).catch(() => ({ data: { data: [] } })),
+        axios.get('/reports/inventory', { withCredentials: true }).catch(() => ({ data: { data: null } }))
       ]);
       setStats(statsRes.data.data);
       setSalesReport(salesRes.data.data);
       setPurchaseReport(purchaseRes.data.data);
       setProducts(productsRes.data.data || []);
+      if (inventoryRes.data.data) setInventoryReport(inventoryRes.data.data);
     } catch (err) {
       console.error(err);
     }
@@ -76,7 +92,7 @@ const ReportsDashboard = () => {
     const formatted = products.map(item => ({
       'Product Name': item.name,
       'SKU': item.sku,
-      'Stock Status': item.currentStock <= item.lowStockThreshold ? (item.currentStock === 0 ? 'Out of Stock' : 'Low Stock') : 'In Stock',
+      'Stock Status': item.currentStock <= 0 ? 'Out of Stock' : (item.currentStock <= item.minimumStock ? 'Low Stock' : 'In Stock'),
       'Current Stock': item.currentStock,
       'Purchase Price (INR)': item.purchasePrice,
       'Selling Price (INR)': item.sellingPrice
@@ -290,45 +306,97 @@ const ReportsDashboard = () => {
   );
 
   const renderInventory = () => (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
-      <div className="p-4 border-b border-slate-200 bg-white flex justify-between items-center">
-        <h2 className="font-bold text-base text-slate-800">Inventory Status Report</h2>
-        <button onClick={exportInventory} className="text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-lg transition-colors">Export CSV</button>
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          ['Total Units', inventoryReport.summary.totalUnits.toLocaleString(), 'slate'],
+          ['Purchase Valuation', `₹${inventoryReport.summary.purchaseValuation.toLocaleString()}`, 'emerald'],
+          ['Selling Valuation', `₹${inventoryReport.summary.sellingValuation.toLocaleString()}`, 'blue'],
+          ['Warehouses', inventoryReport.summary.warehouseCount, 'indigo']
+        ].map(([label, value, color]) => (
+          <div key={label} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+            <p className={`text-xl sm:text-2xl font-bold mt-2 text-${color}-700`}>{value}</p>
+          </div>
+        ))}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 text-xs font-semibold uppercase tracking-wider">
-              <th className="px-4 py-3.5">Product Name</th>
-              <th className="px-4 py-3.5">SKU</th>
-              <th className="px-4 py-3.5">Status</th>
-              <th className="px-4 py-3.5 text-right">Current Stock</th>
-              <th className="px-4 py-3.5 text-right">Purchase Price</th>
-              <th className="px-4 py-3.5 text-right">Selling Price</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 text-sm">
-            {products.map(item => {
-              const isOut = item.currentStock === 0;
-              const isLow = item.currentStock > 0 && item.currentStock <= item.lowStockThreshold;
-              return (
-                <tr key={item._id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="px-4 py-3.5 font-semibold text-slate-800 text-sm">{item.name}</td>
-                  <td className="px-4 py-3.5 text-slate-500 text-xs font-mono">{item.sku}</td>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex justify-between items-center">
+            <h2 className="font-bold text-base text-slate-800">Warehouse Summary</h2>
+            <button onClick={exportInventory} className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-lg">Export CSV</button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-600"><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">Products</th><th className="px-4 py-3 text-right">Units</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {inventoryReport.warehouseSummary.map(warehouse => (
+                  <tr key={warehouse._id}>
+                    <td className="px-4 py-3"><p className="font-semibold text-slate-800">{warehouse.name}</p><p className="text-xs text-slate-400 font-mono">{warehouse.code}</p></td>
+                    <td className="px-4 py-3 text-right">{warehouse.productCount}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-slate-800">{warehouse.totalUnits.toLocaleString()}</td>
+                  </tr>
+                ))}
+                {inventoryReport.warehouseSummary.length === 0 && <tr><td colSpan="3" className="p-8 text-center text-slate-400">No warehouse data</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="p-4 border-b border-slate-200">
+            <h2 className="font-bold text-base text-slate-800">Expiry Risk</h2>
+          </div>
+          <div className="p-4 grid grid-cols-2 gap-3">
+            {[
+              ['Expired', inventoryReport.batchSummary.expired.length, 'rose'],
+              ['0-30 Days', inventoryReport.batchSummary.expiring30.length, 'amber'],
+              ['31-60 Days', inventoryReport.batchSummary.expiring60.length, 'blue'],
+              ['61-90 Days', inventoryReport.batchSummary.expiring90.length, 'emerald']
+            ].map(([label, value, color]) => (
+              <div key={label} className={`border border-${color}-200 bg-${color}-50/40 rounded-lg p-3`}>
+                <p className={`text-xs font-semibold text-${color}-700`}>{label}</p>
+                <p className={`text-xl font-bold mt-1 text-${color}-700`}>{value}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="p-4 border-b border-slate-200">
+          <h2 className="font-bold text-base text-slate-800">Inventory Valuation &amp; Stock Status</h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 text-xs font-semibold uppercase tracking-wider">
+                <th className="px-4 py-3.5">Product</th>
+                <th className="px-4 py-3.5">Status</th>
+                <th className="px-4 py-3.5 text-right">Stock</th>
+                <th className="px-4 py-3.5 text-right">Purchase Value</th>
+                <th className="px-4 py-3.5 text-right">Selling Value</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {inventoryReport.inventoryItems.map(item => (
+                <tr key={item._id} className="hover:bg-slate-50/60">
+                  <td className="px-4 py-3.5"><p className="font-semibold text-slate-800">{item.name}</p><p className="text-xs text-slate-400 font-mono">{item.sku}</p></td>
                   <td className="px-4 py-3.5">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${isOut ? 'bg-rose-50 text-rose-700 border border-rose-200' : isLow ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
-                      {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
+                    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${item.status === 'out' ? 'bg-rose-50 text-rose-700 border border-rose-200' : item.status === 'low' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                      {item.status === 'out' ? 'Out of Stock' : item.status === 'low' ? 'Low Stock' : 'In Stock'}
                     </span>
                   </td>
-                  <td className="px-4 py-3.5 text-right font-medium text-slate-800 text-sm">{item.currentStock}</td>
-                  <td className="px-4 py-3.5 text-right text-slate-600 text-sm">₹{item.purchasePrice}</td>
-                  <td className="px-4 py-3.5 text-right text-slate-900 font-semibold text-sm">₹{item.sellingPrice}</td>
+                  <td className="px-4 py-3.5 text-right font-semibold text-slate-800">{item.currentStock} {item.unit}</td>
+                  <td className="px-4 py-3.5 text-right text-slate-600">₹{item.purchaseValue.toLocaleString()}</td>
+                  <td className="px-4 py-3.5 text-right font-semibold text-slate-900">₹{item.sellingValue.toLocaleString()}</td>
                 </tr>
-              );
-            })}
-            {products.length === 0 && <tr><td colSpan="6" className="p-8 text-center text-sm font-medium text-slate-400">No inventory data available</td></tr>}
-          </tbody>
-        </table>
+              ))}
+              {inventoryReport.inventoryItems.length === 0 && <tr><td colSpan="5" className="p-8 text-center text-slate-400">No inventory data available</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

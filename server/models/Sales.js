@@ -19,6 +19,10 @@ const salesSchema = new mongoose.Schema({
     total: { type: Number, required: true }
   }],
   grandTotal: { type: Number, required: true },
+  paidAmount: { type: Number, default: 0, min: 0 },
+  balanceAmount: { type: Number, default: 0, min: 0 },
+  paymentStatus: { type: String, enum: ['unpaid', 'partially_paid', 'paid'], default: 'unpaid' },
+  status: { type: String, enum: ['draft', 'posted', 'cancelled', 'partially_returned', 'returned'], default: 'posted' },
   pdfUrl: { type: String }, // To store generated invoice PDF
   notes: { type: String }
 }, { timestamps: true });

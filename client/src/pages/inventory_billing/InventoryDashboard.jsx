@@ -8,30 +8,108 @@ const InventoryDashboard = () => {
   const [logs, setLogs] = useState([]);
   const [lowStock, setLowStock] = useState([]);
   const [outOfStock, setOutOfStock] = useState([]);
+  const [summary, setSummary] = useState({
+    totalProducts: 0,
+    totalUnits: 0,
+    purchaseStockValue: 0,
+    sellingStockValue: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    movementToday: 0
+  });
+  const [logPage, setLogPage] = useState(1);
+  const [logPagination, setLogPagination] = useState({ total: 0, pages: 1 });
+  const [logFilters, setLogFilters] = useState({ type: '', dateFrom: '', dateTo: '' });
+  const [loadingLogs, setLoadingLogs] = useState(false);
   
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
   const [adjustData, setAdjustData] = useState({ productId: '', newStockLevel: 0, notes: '' });
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
-    fetchInventoryData();
+    fetchInventoryData(1);
   }, []);
 
-  const fetchInventoryData = async () => {
+  const fetchInventoryData = async (targetPage = logPage) => {
     try {
-      const [logsRes, lowRes, outRes, prodRes] = await Promise.all([
-        axios.get('/inventory/logs?limit=10', { withCredentials: true }),
+      setLoadingLogs(true);
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: '10'
+      });
+      if (logFilters.type) params.set('type', logFilters.type);
+      if (logFilters.dateFrom) params.set('dateFrom', logFilters.dateFrom);
+      if (logFilters.dateTo) params.set('dateTo', logFilters.dateTo);
+
+      const [logsRes, lowRes, outRes, prodRes, summaryRes] = await Promise.all([
+        axios.get(`/inventory/logs?${params.toString()}`, { withCredentials: true }),
         axios.get('/inventory/low-stock', { withCredentials: true }),
         axios.get('/inventory/out-of-stock', { withCredentials: true }),
-        axios.get('/products?status=active&limit=100', { withCredentials: true })
+        axios.get('/products?status=active&limit=100', { withCredentials: true }),
+        axios.get('/inventory/summary', { withCredentials: true })
       ]);
       setLogs(logsRes.data.data);
+      setLogPagination(logsRes.data.pagination);
+      setLogPage(logsRes.data.pagination?.page || targetPage);
       setLowStock(lowRes.data.data);
       setOutOfStock(outRes.data.data);
       setProducts(prodRes.data.data);
+      setSummary(summaryRes.data.data);
     } catch (err) {
       toast.error('Failed to load inventory data');
+    } finally {
+      setLoadingLogs(false);
     }
+  };
+
+  const resetLogFilters = () => {
+    setLogFilters({ type: '', dateFrom: '', dateTo: '' });
+    fetchInventoryDataWithFilters({ type: '', dateFrom: '', dateTo: '' }, 1);
+  };
+
+  const fetchInventoryDataWithFilters = async (filters, targetPage = 1) => {
+    try {
+      setLoadingLogs(true);
+      const params = new URLSearchParams({ page: String(targetPage), limit: '10' });
+      if (filters.type) params.set('type', filters.type);
+      if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
+      if (filters.dateTo) params.set('dateTo', filters.dateTo);
+      const res = await axios.get(`/inventory/logs?${params.toString()}`, { withCredentials: true });
+      setLogs(res.data.data);
+      setLogPagination(res.data.pagination);
+      setLogPage(res.data.pagination?.page || targetPage);
+    } catch (err) {
+      toast.error('Failed to filter stock movements');
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  const exportLogs = () => {
+    if (!logs.length) {
+      toast.warning('No movement data to export');
+      return;
+    }
+    const rows = [
+      ['Date', 'Product', 'SKU', 'Type', 'Quantity', 'Previous Stock', 'Final Stock', 'Notes'],
+      ...logs.map(log => [
+        new Date(log.createdAt).toISOString(),
+        log.product?.name || '',
+        log.product?.sku || '',
+        log.type,
+        log.quantity,
+        log.previousStock,
+        log.newStock,
+        log.notes || ''
+      ])
+    ];
+    const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `inventory-movement-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleAdjustStock = async (e) => {
@@ -68,6 +146,29 @@ const InventoryDashboard = () => {
           </svg>
           Adjust Stock
         </button>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Products</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{summary.totalProducts.toLocaleString()}</p>
+          <p className="text-xs text-slate-500 mt-1">{summary.totalUnits.toLocaleString()} units in stock</p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Stock Cost</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">₹{summary.purchaseStockValue.toLocaleString()}</p>
+          <p className="text-xs text-slate-500 mt-1">Based on purchase price</p>
+        </div>
+        <div className="bg-white border border-amber-200 rounded-xl p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">Low Stock</p>
+          <p className="text-2xl font-bold text-amber-700 mt-2">{summary.lowStockCount}</p>
+          <p className="text-xs text-amber-600 mt-1">{summary.movementToday} movements today</p>
+        </div>
+        <div className="bg-white border border-rose-200 rounded-xl p-4 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">Out of Stock</p>
+          <p className="text-2xl font-bold text-rose-700 mt-2">{summary.outOfStockCount}</p>
+          <p className="text-xs text-rose-600 mt-1">Requires immediate reorder</p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
@@ -140,7 +241,63 @@ const InventoryDashboard = () => {
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-4 border-b border-slate-200 bg-white">
-          <h2 className="font-bold text-base text-slate-800">Recent Stock Movement</h2>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-base text-slate-800">Stock Movement</h2>
+              <p className="text-xs text-slate-500 mt-1">{logPagination.total.toLocaleString()} movements found</p>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Movement</label>
+                <select
+                  value={logFilters.type}
+                  onChange={e => setLogFilters(prev => ({ ...prev, type: e.target.value }))}
+                  className="h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white outline-none focus:border-emerald-500"
+                >
+                  <option value="">All types</option>
+                  <option value="purchase">Purchase</option>
+                  <option value="sale">Sale</option>
+                  <option value="adjustment">Adjustment</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">From</label>
+                <input
+                  type="date"
+                  value={logFilters.dateFrom}
+                  onChange={e => setLogFilters(prev => ({ ...prev, dateFrom: e.target.value }))}
+                  className="h-9 px-2 text-xs border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">To</label>
+                <input
+                  type="date"
+                  value={logFilters.dateTo}
+                  onChange={e => setLogFilters(prev => ({ ...prev, dateTo: e.target.value }))}
+                  className="h-9 px-2 text-xs border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+                />
+              </div>
+              <button
+                onClick={() => fetchInventoryDataWithFilters(logFilters, 1)}
+                className="h-9 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+              >
+                Apply
+              </button>
+              <button
+                onClick={resetLogFilters}
+                className="h-9 px-3 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold"
+              >
+                Reset
+              </button>
+              <button
+                onClick={exportLogs}
+                className="h-9 px-3 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold"
+              >
+                Export
+              </button>
+            </div>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -154,6 +311,11 @@ const InventoryDashboard = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
+              {loadingLogs && (
+                <tr>
+                  <td colSpan="5" className="p-8 text-center text-sm font-medium text-slate-400">Loading stock movements...</td>
+                </tr>
+              )}
               {logs.map((log) => (
                 <tr key={log._id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="px-4 py-3.5 text-xs sm:text-sm text-slate-500">{new Date(log.createdAt).toLocaleString()}</td>
@@ -167,13 +329,34 @@ const InventoryDashboard = () => {
                   <td className="px-4 py-3.5 font-semibold text-slate-700 text-sm">{log.newStock}</td>
                 </tr>
               ))}
-              {logs.length === 0 && (
+              {!loadingLogs && logs.length === 0 && (
                 <tr>
                   <td colSpan="5" className="p-8 text-center text-sm font-medium text-slate-400">No stock movements found.</td>
                 </tr>
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/40 flex justify-between items-center">
+          <p className="text-xs font-medium text-slate-500">
+            Page {logPage} of {logPagination.pages || 1}
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => fetchInventoryDataWithFilters(logFilters, Math.max(1, logPage - 1))}
+              disabled={logPage <= 1 || loadingLogs}
+              className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-white disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => fetchInventoryDataWithFilters(logFilters, Math.min(logPagination.pages || 1, logPage + 1))}
+              disabled={logPage >= (logPagination.pages || 1) || loadingLogs}
+              className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold bg-white disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 
