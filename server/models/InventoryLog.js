@@ -8,12 +8,15 @@ const inventoryLogSchema = new mongoose.Schema({
     index: true
   },
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
-  type: { type: String, enum: ['purchase', 'sale', 'adjustment'], required: true },
+  type: { type: String, enum: ['purchase', 'purchase-return', 'sale', 'sales-return', 'delivery', 'adjustment', 'transfer-out', 'transfer-in', 'transfer-reversal', 'count-adjustment'], required: true },
   quantity: { type: Number, required: true }, // positive for purchase/adjustment up, negative for sale/adjustment down
   previousStock: { type: Number, required: true },
   newStock: { type: Number, required: true },
   referenceId: { type: mongoose.Schema.Types.ObjectId }, // Purchase or Sales ID
   referenceNumber: { type: String }, // Invoice number or adjustment note
+  warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' },
+  batch: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductBatch' },
+  variant: { type: String },
   notes: { type: String }
 }, { timestamps: true });
 

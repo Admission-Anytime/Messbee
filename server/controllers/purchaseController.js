@@ -1,6 +1,8 @@
 const Purchase = require('../models/Purchase');
 const Product = require('../models/Product');
 const InventoryLog = require('../models/InventoryLog');
+const Warehouse = require('../models/Warehouse');
+const StockBalance = require('../models/StockBalance');
 const mongoose = require('mongoose');
 
 exports.getPurchases = async (req, res) => {
@@ -72,7 +74,25 @@ exports.createPurchase = async (req, res) => {
     }
 
     // Create Purchase Bill
+    req.body.paidAmount = req.body.paidAmount === undefined ? 0 : Number(req.body.paidAmount);
+    req.body.balanceAmount = Math.max(Number(req.body.grandTotal || 0) - req.body.paidAmount, 0);
+    req.body.paymentStatus = req.body.balanceAmount === 0 ? 'paid' : (req.body.paidAmount > 0 ? 'partially_paid' : 'unpaid');
     const purchase = await Purchase.create([req.body], { session });
+    let warehouse = await Warehouse.findOne({ tenantId, status: 'active', isPrimary: true }).session(session);
+    if (!warehouse) {
+      warehouse = await Warehouse.findOne({ tenantId, status: 'active' }).sort({ createdAt: 1 }).session(session);
+    }
+    if (!warehouse) {
+      const createdWarehouse = await Warehouse.create([{
+        tenantId,
+        name: 'Main Warehouse',
+        code: 'MAIN',
+        type: 'main',
+        isPrimary: true,
+        status: 'active'
+      }], { session });
+      warehouse = createdWarehouse[0];
+    }
 
     // Update stock and create inventory logs
     for (const item of req.body.products) {
@@ -90,6 +110,12 @@ exports.createPurchase = async (req, res) => {
         product._id,
         { $inc: { currentStock: item.quantity } },
         { session, new: true }
+      );
+
+      await StockBalance.findOneAndUpdate(
+        { tenantId, warehouse: warehouse._id, product: product._id },
+        { $inc: { quantity: item.quantity } },
+        { upsert: true, setDefaultsOnInsert: true, session, new: true }
       );
 
       // Create Inventory Log

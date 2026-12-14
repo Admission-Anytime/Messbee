@@ -5,7 +5,8 @@ const {
   getInventoryLogs,
   getLowStockAlerts,
   getOutofStock,
-  adjustStock
+  adjustStock,
+  getInventorySummary
 } = require('../controllers/inventoryController');
 
 router.use(protect);
@@ -13,6 +14,7 @@ router.use(protect);
 router.get('/logs', getInventoryLogs);
 router.get('/low-stock', getLowStockAlerts);
 router.get('/out-of-stock', getOutofStock);
+router.get('/summary', getInventorySummary);
 router.post('/adjust', adjustStock);
 
 module.exports = router;
