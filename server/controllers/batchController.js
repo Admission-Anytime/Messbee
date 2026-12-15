@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const ProductBatch = require('../models/ProductBatch');
 const Warehouse = require('../models/Warehouse');
-const StockBalance = require('../models/StockBalance');
+const { postMovement } = require('../services/stockMovement');
 
 exports.getBatches = async (req, res) => {
   try {
@@ -70,13 +70,10 @@ exports.createBatch = async (req, res) => {
       purchasePrice: Number(purchasePrice) || 0
     }], { session });
 
-    if (batchQuantity > 0) {
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse, product },
-        { $inc: { quantity: batchQuantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-    }
+    await postMovement(session, {
+      tenantId, product, warehouse, user: req.user._id, type: 'adjustment', delta: batchQuantity,
+      batch: batch[0]._id, referenceId: batch[0]._id, referenceNumber: batchNumber, notes: 'Batch opening'
+    });
 
     await session.commitTransaction();
     session.endSession();
@@ -109,13 +106,11 @@ exports.adjustBatch = async (req, res) => {
     batch.status = batchQuantity === 0 ? 'exhausted' : 'active';
     await batch.save({ session });
 
-    if (difference !== 0) {
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: batch.warehouse, product: batch.product },
-        { $inc: { quantity: difference } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-    }
+    await postMovement(session, {
+      tenantId, warehouse: batch.warehouse, product: batch.product, user: req.user._id,
+      type: 'adjustment', delta: difference, batch: batch._id,
+      referenceId: batch._id, referenceNumber: batch.batchNumber, notes: 'Batch adjustment'
+    });
 
     await session.commitTransaction();
     session.endSession();

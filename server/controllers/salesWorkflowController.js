@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const ProductBatch = require('../models/ProductBatch');
 const SalesOrder = require('../models/SalesOrder');
 const DeliveryChallan = require('../models/DeliveryChallan');
 const Sales = require('../models/Sales');
@@ -8,7 +9,7 @@ const CustomerReceipt = require('../models/CustomerReceipt');
 const Warehouse = require('../models/Warehouse');
 const Product = require('../models/Product');
 const StockBalance = require('../models/StockBalance');
-const InventoryLog = require('../models/InventoryLog');
+const { postMovement } = require('../services/stockMovement');
 
 const tenantIdFor = req => req.user.tenantId || req.user._id;
 
@@ -160,25 +161,23 @@ exports.createDelivery = async (req, res) => {
     }], { session });
 
     for (const item of normalizedItems) {
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      const balance = await StockBalance.findOne({ tenantId, warehouse: order.warehouse, product: item.product }).session(session);
-      const previousStock = balance.quantity;
-      const newStock = previousStock - item.deliveredQuantity;
-
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: order.warehouse, product: item.product },
-        { $inc: { quantity: -item.deliveredQuantity } },
-        { session }
-      );
-      await Product.findByIdAndUpdate(item.product, { $inc: { currentStock: -item.deliveredQuantity } }, { session });
-      await InventoryLog.create([{
-        tenantId, product: item.product, type: 'delivery', quantity: -item.deliveredQuantity,
-        previousStock, newStock, referenceId: challan[0]._id, referenceNumber: challanNumber,
-        warehouse: order.warehouse, notes: `Delivered against ${order.orderNumber}`
-      }], { session });
-
+      let batch;
+      if (item.batchNumber) {
+        batch = await ProductBatch.findOneAndUpdate({
+          tenantId, product: item.product, warehouse: order.warehouse, batchNumber: item.batchNumber,
+          status: 'active', quantity: { $gte: item.deliveredQuantity }
+        }, { $inc: { quantity: -item.deliveredQuantity } }, { session });
+        if (!batch) throw new Error('Batch unavailable or insufficient batch quantity');
+      }
+      await postMovement(session, {
+        tenantId, warehouse: order.warehouse, user: req.user._id, product: item.product,
+        type: 'delivery', delta: -item.deliveredQuantity, batch: batch?._id,
+        referenceId: challan[0]._id, referenceNumber: challanNumber,
+        notes: 'Delivered against ' + order.orderNumber
+      });
       const orderItem = order.items.find(value => value.product.toString() === item.product);
       orderItem.deliveredQuantity += item.deliveredQuantity;
+      if (orderItem.deliveredQuantity > orderItem.quantity) throw new Error('Delivery exceeds remaining order quantity');
     }
 
     order.status = order.items.every(item => item.deliveredQuantity >= item.quantity) ? 'delivered' : 'partially_delivered';
@@ -246,22 +245,13 @@ exports.createSalesReturn = async (req, res) => {
     }], { session });
 
     for (const item of normalizedItems) {
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      const balance = await StockBalance.findOne({ tenantId, warehouse, product: item.product }).session(session);
-      const previousStock = balance ? balance.quantity : 0;
-
-      await Product.findByIdAndUpdate(item.product, { $inc: { currentStock: item.quantity } }, { session });
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse, product: item.product },
-        { $inc: { quantity: item.quantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-      await InventoryLog.create([{
-        tenantId, product: item.product, type: 'sales-return', quantity: item.quantity,
-        previousStock, newStock: previousStock + item.quantity, referenceId: salesReturn[0]._id,
-        referenceNumber: returnNumber, warehouse, notes: reason || 'Sales return / credit note'
-      }], { session });
+      await postMovement(session, {
+        tenantId, warehouse, user: req.user._id, product: item.product, type: 'sales-return',
+        delta: item.quantity, referenceId: salesReturn[0]._id,
+        referenceNumber: returnNumber, notes: reason || 'sales return'
+      });
     }
+
     await session.commitTransaction();
     session.endSession();
     res.status(201).json({ success: true, data: salesReturn[0] });

@@ -1,24 +1,36 @@
+import { loadProducts, loadCategories } from '../../services/inventoryApi';
+import WarehousePicker, { useWarehouse } from './WarehousePicker';
+import { lineAmount, billAmount } from './saleMath.mjs';
 import React, { useState, useEffect } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
 import { generateInvoicePDF } from '../../utils/generateInvoicePDF';
 
+import { display } from './StockFields';
+
 const SalesModule = () => {
+  const [config, setConfig] = useState(null);
+  const [categories, setCategories] = useState([]);
   const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
+  const warehouseState = useWarehouse(true);
+  const [catalog, setProducts] = useState([]);
+  const products = catalog.map(p => ({ ...p, currentStock: warehouseState.available(p._id) }));
   const [cart, setCart] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState('');
   const [createdInvoice, setCreatedInvoice] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   useEffect(() => {
+    Promise.all([axios.get('/products/master'), loadCategories()])
+      .then(([settings, list]) => { setConfig(settings.data); setCategories(list); })
+      .catch(() => toast.warning('Invoice field settings unavailable'));
     // 1. Fetch customers and products
     Promise.all([
       axios.get('/customers?limit=100', { withCredentials: true }),
-      axios.get('/products?status=active&limit=200', { withCredentials: true })
+      loadProducts()
     ]).then(([customerRes, productRes]) => {
       setCustomers(customerRes.data?.data || []);
-      setProducts(productRes.data?.data || []);
+      setProducts(productRes);
     }).catch(err => toast.error('Failed to initialize sales module'));
   }, []);
 
@@ -36,7 +48,7 @@ const SalesModule = () => {
       sellingPrice: product.sellingPrice, 
       discount: 0, 
       gst: product.gstPercentage,
-      total: product.sellingPrice + (product.sellingPrice * (product.gstPercentage / 100))
+      total: lineAmount({ quantity: 1, sellingPrice: product.sellingPrice, gst: product.gstPercentage })
     }]);
   };
 
@@ -46,10 +58,7 @@ const SalesModule = () => {
     
     // Recalculate total
     const item = newCart[index];
-    const basePrice = item.sellingPrice * item.quantity;
-    const afterDiscount = basePrice - item.discount;
-    const gstAmount = afterDiscount * (item.gst / 100);
-    item.total = afterDiscount + gstAmount;
+    item.total = lineAmount(item);
 
     setCart(newCart);
   };
@@ -58,15 +67,21 @@ const SalesModule = () => {
     setCart(cart.filter((_, i) => i !== index));
   };
 
-  const grandTotal = cart.reduce((acc, item) => acc + item.total, 0);
+  const grandTotal = billAmount(cart);
 
   const handleGenerateInvoice = async () => {
     if (!selectedCustomer) return toast.error('Select a customer');
+    if (!warehouseState.ready) return toast.warning('Wait for warehouse details');
+    if (cart.some(item => item.quantity < 1 || item.quantity > warehouseState.available(item.product))) {
+      warehouseState.refresh();
+      return toast.warning('Review quantities against available warehouse stock');
+    }
     if (cart.length === 0) return toast.error('Add at least one product');
 
     try {
       setIsSubmitting(true);
       const payload = {
+        warehouse: warehouseState.warehouse || undefined,
         customer: selectedCustomer,
         products: cart,
         grandTotal
@@ -78,12 +93,22 @@ const SalesModule = () => {
         invoiceNumber: res.data.data.invoiceNumber,
         date: new Date().toLocaleDateString(),
         customer: customers.find(c => c._id === selectedCustomer),
-        items: [...cart],
+        items: cart.map(item => {
+          const product = products.find(p => p._id === item.product);
+          if (!product || !config) return item;
+          const extra = config.fields.filter(f => f.invoice && !f.archived).flatMap(f => {
+            const value = display(config, categories, f, product);
+            return value ? [f.label + ' ' + value] : [];
+          });
+          return { ...item, name: [item.name, ...extra].join(' · ') };
+        }),
         grandTotal
       };
       setCreatedInvoice(invoiceData);
       setCart([]);
+      warehouseState.refresh();
     } catch (err) {
+      warehouseState.refresh();
       toast.error(err.response?.data?.message || 'Failed to create invoice');
     } finally {
       setIsSubmitting(false);
@@ -253,6 +278,7 @@ const SalesModule = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <WarehousePicker state={warehouseState} disabled={!!cart.length} />
             <h2 className="font-bold text-base text-slate-800 mb-3">Select Customer</h2>
             <select value={selectedCustomer} onChange={(e) => setSelectedCustomer(e.target.value)} className="w-full p-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800 bg-white">
               <option value="">-- Choose Customer --</option>

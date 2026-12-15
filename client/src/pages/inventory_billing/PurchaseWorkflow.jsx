@@ -1,3 +1,4 @@
+import { loadProducts } from '../../services/inventoryApi';
 import React, { useEffect, useState } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
@@ -37,7 +38,7 @@ const PurchaseWorkflow = () => {
         axios.get('/purchase-workflow/receipts?limit=100', { withCredentials: true }),
         axios.get('/suppliers?limit=100', { withCredentials: true }),
         axios.get('/warehouses?limit=100&status=active', { withCredentials: true }),
-        axios.get('/products?limit=1000&status=active', { withCredentials: true }),
+        loadProducts(),
         axios.get('/purchase-workflow/suppliers/outstanding', { withCredentials: true }),
         axios.get('/purchase-workflow/supplier-payments?limit=100', { withCredentials: true }),
         axios.get('/purchase-workflow/returns?limit=100', { withCredentials: true })
@@ -46,7 +47,7 @@ const PurchaseWorkflow = () => {
       setReceipts(receiptRes.data?.data || []);
       setSuppliers(supplierRes.data?.data || []);
       setWarehouses(warehouseRes.data?.data || []);
-      setProducts(productRes.data?.data || []);
+      setProducts(productRes);
       setOutstanding(outstandingRes.data?.data || []);
       setSupplierPayments(paymentRes.data?.data || []);
       setPurchaseReturns(returnRes.data?.data || []);

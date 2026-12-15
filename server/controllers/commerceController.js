@@ -1,3 +1,6 @@
+const { createWithOpening } = require('../services/stockMovement');
+const { generateSKU } = require('./productController');
+const { prepareProduct, failure } = require('./inventoryMaster');
 const Product = require('../models/Product');
 const Payment = require('../models/Payment');
 const { syncProductToMeta } = require('../services/metaCatalogService');
@@ -15,7 +18,7 @@ exports.getProducts = async (req, res, next) => {
         { user: req.user.id },
         { tenantId: tenantId }
       ]
-    }).populate('category', 'name').sort('-createdAt');
+    }).sort('-createdAt');
     res.status(200).json({
       success: true,
       count: products.length,
@@ -31,40 +34,25 @@ exports.getProducts = async (req, res, next) => {
 // @access  Private
 exports.createProduct = async (req, res, next) => {
   try {
-    req.body.user = req.user.id;
-    req.body.tenantId = req.user.tenantId || req.user._id; // Ensure tenantId is set
-
-    // Normalize field aliases if sent by different frontend modules
-    if (req.body.price !== undefined && req.body.sellingPrice === undefined) {
-      req.body.sellingPrice = Number(req.body.price) || 0;
-    }
-    if (req.body.sellingPrice !== undefined && req.body.purchasePrice === undefined) {
-      req.body.purchasePrice = Number(req.body.sellingPrice) || 0;
-    }
-    if (req.body.stock !== undefined && req.body.currentStock === undefined) {
-      req.body.currentStock = Number(req.body.stock) || 0;
-    }
-    if (req.body.img && !req.body.productImage) {
-      req.body.productImage = req.body.img;
-    }
-
-    const product = await Product.create(req.body);
-    
-    // Async background sync to Meta
-    syncProductToMeta(product, product.tenantId, 'CREATE');
+    const tenantId = req.user.tenantId || req.user._id;
+    const input = { ...req.body };
+    input.sellingPrice ??= input.price;
+    input.currentStock ??= input.stock;
+    input.productImage ??= input.img;
+    const data = await prepareProduct(tenantId, input);
+    if (!data.sku) data.sku = await generateSKU(tenantId, data.name);
+    if (!data.barcode) data.barcode = data.sku;
+    const product = await createWithOpening({
+      ...data, tenantId, user: req.user._id, shop: input.shop
+    }, input.warehouse, req.user._id);
+    if (product.shop !== false) syncProductToMeta(product, tenantId, 'CREATE');
 
     res.status(201).json({
       success: true,
       data: product
     });
   } catch (error) {
-    if (error.code === 11000) {
-      return res.status(400).json({
-        success: false,
-        message: `SKU '${req.body.sku}' already exists. Please use a unique SKU ID.`
-      });
-    }
-    next(error);
+    failure(res, error);
   }
 };
 
@@ -73,28 +61,36 @@ exports.createProduct = async (req, res, next) => {
 // @access  Private
 exports.updateProduct = async (req, res, next) => {
   try {
-    let product = await Product.findById(req.params.id);
-    if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
-    
-    const isOwner = product.user && product.user.toString() === req.user.id;
-    const isSameTenant = (product.tenantId && req.user.tenantId && product.tenantId.toString() === req.user.tenantId.toString()) ||
-                         (product.tenantId && product.tenantId.toString() === req.user._id.toString());
-    if (!isOwner && !isSameTenant) return res.status(401).json({ success: false, message: 'Not authorized' });
+    const tenantId = req.user.tenantId || req.user._id;
+    const filter = { _id: req.params.id, tenantId };
+    const existing = await Product.findOne(filter);
+    if (!existing) return res.status(404).json({ success: false, message: 'Product not found' });
 
-    if (req.body.price !== undefined && req.body.sellingPrice === undefined) {
-      req.body.sellingPrice = Number(req.body.price) || 0;
+    // Catalog edits must never post stock or revalue inventory, even from older clients.
+    const patch = {};
+    const body = req.body;
+    for (const key of ['name','description','sku','category','sellingPrice','productImage','brand','minimumStock','shop','goal']) {
+      if (body[key] !== undefined) patch[key] = body[key];
     }
-    if (req.body.stock !== undefined && req.body.currentStock === undefined) {
-      req.body.currentStock = Number(req.body.stock) || 0;
+    if (body.img !== undefined) patch.productImage ??= body.img;
+    if (body.price !== undefined && body.shop === undefined) patch.sellingPrice ??= body.price;
+    if (patch.sellingPrice !== undefined && (!Number.isFinite(Number(patch.sellingPrice)) || Number(patch.sellingPrice) < 0)) {
+      return res.status(400).json({ message: 'Invalid selling price' });
     }
-    if (req.body.img && !req.body.productImage) {
-      req.body.productImage = req.body.img;
+    if (patch.shop === true && existing.status === 'inactive') {
+      return res.status(400).json({ message: 'Activate this item in Inventory Master before listing it.' });
     }
-
-    product = await Product.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
-    
-    // Async background sync to Meta
-    syncProductToMeta(product, product.tenantId, 'UPDATE');
+    if (patch.shop !== undefined) {
+      patch.metaSyncStatus = 'pending';
+      patch.metaSyncError = '';
+    }
+    const product = await Product.findOneAndUpdate(filter, { $set: patch }, { new: true, runValidators: true });
+    if (!product) return res.status(404).json({ message: 'Product not found' });
+    if (product.shop !== false) {
+      syncProductToMeta(product, tenantId, (existing.shop === false || (!existing.shop && !existing.metaProductId && existing.metaSyncStatus !== 'synced')) ? 'CREATE' : 'UPDATE');
+    } else if (existing.shop !== false || existing.metaSyncStatus === 'failed') {
+      syncProductToMeta(product, tenantId, 'DELETE');
+    }
 
     res.status(200).json({ success: true, data: product });
   } catch (error) {

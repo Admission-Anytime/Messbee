@@ -6,7 +6,7 @@ const SupplierPayment = require('../models/SupplierPayment');
 const Warehouse = require('../models/Warehouse');
 const Product = require('../models/Product');
 const StockBalance = require('../models/StockBalance');
-const InventoryLog = require('../models/InventoryLog');
+const { postMovement } = require('../services/stockMovement');
 
 const tenantIdFor = req => req.user.tenantId || req.user._id;
 
@@ -221,29 +221,11 @@ exports.createPurchaseReturn = async (req, res) => {
     }], { session });
 
     for (const item of normalizedItems) {
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      const previousStock = product.currentStock;
-      const newStock = previousStock - item.quantity;
-      if (newStock < 0) throw new Error(`Stock cannot become negative for ${product.name}`);
-
-      await Product.findByIdAndUpdate(item.product, { $inc: { currentStock: -item.quantity } }, { session });
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse, product: item.product },
-        { $inc: { quantity: -item.quantity } },
-        { session }
-      );
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'purchase-return',
-        quantity: -item.quantity,
-        previousStock,
-        newStock,
-        referenceId: purchaseReturn[0]._id,
-        referenceNumber: returnNumber,
-        warehouse,
-        notes: reason || 'Purchase return / debit note'
-      }], { session });
+      await postMovement(session, {
+        tenantId, warehouse, user: req.user._id, product: item.product, type: 'purchase-return',
+        delta: -item.quantity, referenceId: purchaseReturn[0]._id,
+        referenceNumber: returnNumber, notes: reason || 'purchase return'
+      });
     }
 
     await session.commitTransaction();

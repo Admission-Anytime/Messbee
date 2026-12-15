@@ -2,9 +2,8 @@ const mongoose = require('mongoose');
 const StockCount = require('../models/StockCount');
 const Warehouse = require('../models/Warehouse');
 const StockBalance = require('../models/StockBalance');
-const Product = require('../models/Product');
 const ProductBatch = require('../models/ProductBatch');
-const InventoryLog = require('../models/InventoryLog');
+const { postMovement } = require('../services/stockMovement');
 
 const tenantIdFor = req => req.user.tenantId || req.user._id;
 
@@ -57,7 +56,11 @@ exports.createCount = async (req, res) => {
         throw new Error('Counted quantities must be whole numbers greater than or equal to 0');
       }
 
-      const balance = await StockBalance.findOne({ tenantId, warehouse, product: item.product });
+      const key = { tenantId, warehouse, product: item.product };
+      const balance = item.batch
+        ? await ProductBatch.findOne({ ...key, _id: item.batch })
+        : await StockBalance.findOne(key);
+      if (item.batch && !balance) throw new Error('Batch not found at this warehouse');
       const systemQuantity = balance ? balance.quantity : 0;
       normalizedItems.push({
         product: item.product,
@@ -131,58 +134,24 @@ exports.postCount = async (req, res) => {
         throw new Error('Counted quantities must be whole numbers');
       }
       const countedQuantity = item.countedQuantity;
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      if (!product) throw new Error('One or more count products were not found');
-
-      const previousBalance = await StockBalance.findOne({
-        tenantId,
-        warehouse: stockCount.warehouse,
-        product: item.product
-      }).session(session);
-      const previousQuantity = previousBalance ? previousBalance.quantity : 0;
-      const variance = countedQuantity - previousQuantity;
-      item.variance = variance;
-
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: stockCount.warehouse, product: item.product },
-        { $set: { quantity: countedQuantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-
+      const movement = {
+        tenantId, warehouse: stockCount.warehouse, product: item.product, user: req.user._id,
+        type: 'count-adjustment', referenceId: stockCount._id, referenceNumber: stockCount.countNumber,
+        batch: item.batch, variant: item.variant, notes: item.notes || 'Physical stock count'
+      };
       if (item.batch) {
-        await ProductBatch.findOneAndUpdate(
-          { _id: item.batch, tenantId, product: item.product, warehouse: stockCount.warehouse },
-          { $set: { quantity: countedQuantity } },
-          { session }
-        );
+        const batch = await ProductBatch.findOneAndUpdate({
+          tenantId, warehouse: stockCount.warehouse, product: item.product,
+          _id: item.batch, quantity: item.systemQuantity
+        }, { $set: { quantity: countedQuantity } }, { session });
+        if (!batch) throw new Error('Batch changed since the count started. Please recount.');
+        movement.delta = countedQuantity - batch.quantity;
+      } else {
+        movement.target = countedQuantity;
+        movement.expected = item.systemQuantity;
       }
-
-      if (variance !== 0) {
-        await InventoryLog.create([{
-          tenantId,
-          product: item.product,
-          type: 'count-adjustment',
-          quantity: variance,
-          previousStock: previousQuantity,
-          newStock: countedQuantity,
-          referenceId: stockCount._id,
-          referenceNumber: stockCount.countNumber,
-          warehouse: stockCount.warehouse,
-          batch: item.batch,
-          variant: item.variant,
-          notes: `Physical stock count adjustment${item.notes ? `: ${item.notes}` : ''}`
-        }], { session });
-      }
-
-      const aggregate = await StockBalance.aggregate([
-        { $match: { tenantId: new mongoose.Types.ObjectId(tenantId), product: new mongoose.Types.ObjectId(item.product) } },
-        { $group: { _id: null, quantity: { $sum: '$quantity' } } }
-      ]).session(session);
-      await Product.findByIdAndUpdate(
-        item.product,
-        { $set: { currentStock: aggregate[0]?.quantity || 0 } },
-        { session }
-      );
+      const result = await postMovement(session, movement);
+      item.variance = result.quantity;
     }
 
     stockCount.status = 'posted';

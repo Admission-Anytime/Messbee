@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
 const {
+  getDifferences,
   getInventoryLogs,
   getLowStockAlerts,
   getOutofStock,
@@ -10,6 +11,7 @@ const {
 } = require('../controllers/inventoryController');
 
 router.use(protect);
+router.get('/differences', getDifferences);
 
 router.get('/logs', getInventoryLogs);
 router.get('/low-stock', getLowStockAlerts);

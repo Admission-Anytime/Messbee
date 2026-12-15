@@ -16,7 +16,7 @@ exports.getCategories = async (req, res) => {
     }
 
     const categories = await Category.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
 

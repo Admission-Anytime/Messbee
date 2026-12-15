@@ -4,9 +4,8 @@ const GoodsReceipt = require('../models/GoodsReceipt');
 const Supplier = require('../models/Supplier');
 const Warehouse = require('../models/Warehouse');
 const Product = require('../models/Product');
-const StockBalance = require('../models/StockBalance');
 const ProductBatch = require('../models/ProductBatch');
-const InventoryLog = require('../models/InventoryLog');
+const { postMovement } = require('../services/stockMovement');
 
 const tenantIdFor = req => req.user.tenantId || req.user._id;
 
@@ -197,44 +196,27 @@ exports.createGoodsReceipt = async (req, res) => {
     }], { session });
 
     for (const item of normalizedItems) {
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      if (!product) throw new Error('Product not found');
-      const previousStock = product.currentStock;
-      const newStock = previousStock + item.receivedQuantity;
-
-      await Product.findByIdAndUpdate(item.product, { $inc: { currentStock: item.receivedQuantity } }, { session });
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: order.warehouse, product: item.product },
-        { $inc: { quantity: item.receivedQuantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-
+      let batch;
       if (item.batchNumber) {
-        await ProductBatch.findOneAndUpdate(
+        batch = await ProductBatch.findOneAndUpdate(
           { tenantId, warehouse: order.warehouse, product: item.product, batchNumber: item.batchNumber },
           {
             $inc: { quantity: item.receivedQuantity },
             $set: { expiryDate: item.expiryDate || undefined, purchasePrice: item.purchasePrice }
           },
-          { upsert: true, setDefaultsOnInsert: true, session }
+          { upsert: true, new: true, session }
         );
       }
-
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'purchase',
-        quantity: item.receivedQuantity,
-        previousStock,
-        newStock,
-        referenceId: receipt[0]._id,
-        referenceNumber: receiptNumber,
-        warehouse: order.warehouse,
-        notes: `Goods received against ${order.orderNumber}`
-      }], { session });
+      await postMovement(session, {
+        tenantId, user: req.user._id, warehouse: order.warehouse, product: item.product,
+        type: 'purchase', delta: item.receivedQuantity, batch: batch?._id,
+        referenceId: receipt[0]._id, referenceNumber: receiptNumber,
+        notes: 'Goods received against ' + order.orderNumber
+      });
 
       const orderItem = order.items.find(value => value.product.toString() === item.product);
       orderItem.receivedQuantity += item.receivedQuantity;
+      if (orderItem.receivedQuantity > orderItem.quantity) throw new Error('Receipt exceeds remaining order quantity');
     }
 
     const allReceived = order.items.every(item => item.receivedQuantity >= item.quantity);

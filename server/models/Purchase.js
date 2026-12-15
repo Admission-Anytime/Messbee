@@ -8,6 +8,7 @@ const purchaseSchema = new mongoose.Schema({
     index: true
   },
   supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', required: true },
+  warehouse: { type: mongoose.Schema.Types.ObjectId, ref: 'Warehouse' },
   invoiceNumber: { type: String, required: true },
   purchaseDate: { type: Date, required: true, default: Date.now },
   products: [{
