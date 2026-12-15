@@ -11,6 +11,9 @@ const {
 
 router.use(protect);
 
+const master = require('../controllers/inventoryMaster');
+router.route('/master').get(master.get).put(master.save);
+
 router.route('/')
   .get(getProducts)
   .post(createProduct);

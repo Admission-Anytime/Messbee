@@ -1,10 +1,15 @@
+import { loadProducts } from '../../services/inventoryApi';
+import WarehousePicker, { useWarehouse } from './WarehousePicker';
+import { lineAmount, billAmount } from './saleMath.mjs';
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
 
 const POS = () => {
   const [customers, setCustomers] = useState([]);
-  const [products, setProducts] = useState([]);
+  const warehouseState = useWarehouse(true);
+  const [catalog, setProducts] = useState([]);
+  const products = catalog.map(p => ({ ...p, currentStock: warehouseState.available(p._id) }));
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState('');
   const [search, setSearch] = useState('');
@@ -15,10 +20,10 @@ const POS = () => {
   useEffect(() => {
     Promise.all([
       axios.get('/customers?limit=100', { withCredentials: true }),
-      axios.get('/products?status=active&limit=1000', { withCredentials: true })
+      loadProducts()
     ]).then(([customerRes, productRes]) => {
       setCustomers(customerRes.data?.data || []);
-      setProducts(productRes.data?.data || []);
+      setProducts(productRes);
     }).catch(() => toast.error('Failed to initialize POS'));
   }, []);
 
@@ -38,18 +43,13 @@ const POS = () => {
         toast.warning('Quantity cannot exceed available stock');
         return;
       }
-      setCart(cart.map(item => item.product === product._id ? { ...item, quantity: item.quantity + 1 } : item));
+      updateCart(product._id, 'quantity', existing.quantity + 1);
     } else {
-      setCart([...cart, {
-        product: product._id,
-        name: product.name,
-        sku: product.sku,
-        quantity: 1,
-        sellingPrice: Number(product.sellingPrice || 0),
-        discount: 0,
-        gst: Number(product.gstPercentage || 0),
-        total: Number(product.sellingPrice || 0) * (1 + Number(product.gstPercentage || 0) / 100)
-      }]);
+      const item = {
+        product: product._id, name: product.name, sku: product.sku, quantity: 1,
+        sellingPrice: Number(product.sellingPrice || 0), discount: 0, gst: Number(product.gstPercentage || 0)
+      };
+      setCart([...cart, { ...item, total: lineAmount(item) }]);
     }
   };
 
@@ -57,18 +57,21 @@ const POS = () => {
     setCart(cart.map(item => {
       if (item.product !== productId) return item;
       const updated = { ...item, [field]: Number(value) || 0 };
-      const net = Number(updated.sellingPrice) * Number(updated.quantity) - Number(updated.discount);
-      updated.total = net + net * Number(updated.gst) / 100;
-      return updated;
+      return { ...updated, total: lineAmount(updated) };
     }));
   };
 
   const removeCart = productId => setCart(cart.filter(item => item.product !== productId));
-  const grandTotal = cart.reduce((sum, item) => sum + Number(item.total || 0), 0);
+  const grandTotal = billAmount(cart);
   const balance = Math.max(grandTotal - Number(paidAmount || 0), 0);
 
   const completeSale = async () => {
     if (!customer) return toast.warning('Select customer');
+    if (!warehouseState.ready) return toast.warning('Wait for warehouse details');
+    if (cart.some(item => item.quantity < 1 || item.quantity > warehouseState.available(item.product))) {
+      warehouseState.refresh();
+      return toast.warning('Review quantities against available warehouse stock');
+    }
     if (cart.length === 0) return toast.warning('Add at least one product');
     setSubmitting(true);
     try {
@@ -82,6 +85,7 @@ const POS = () => {
         total: item.total
       }));
       const response = await axios.post('/sales', {
+        warehouse: warehouseState.warehouse || undefined,
         customer,
         products: normalizedItems,
         grandTotal,
@@ -90,9 +94,11 @@ const POS = () => {
       }, { withCredentials: true });
       toast.success(`POS sale completed: ${response.data.data.invoiceNumber}`);
       setCart([]);
+      warehouseState.refresh();
       setPaidAmount('');
       setCustomer('');
     } catch (error) {
+      warehouseState.refresh();
       toast.error(error.response?.data?.message || 'Failed to complete POS sale');
     } finally {
       setSubmitting(false);
@@ -128,6 +134,7 @@ const POS = () => {
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm h-fit xl:sticky xl:top-6 overflow-hidden">
           <div className="p-4 border-b border-slate-200"><h2 className="font-bold text-slate-800">Current Bill</h2></div>
           <div className="p-4">
+            <WarehousePicker state={warehouseState} disabled={!!cart.length} />
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">Customer *</label>
             <select value={customer} onChange={event => setCustomer(event.target.value)} className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white mb-4">
               <option value="">Walk-in / Select customer</option>
@@ -138,7 +145,7 @@ const POS = () => {
               {cart.map(item => (
                 <div key={item.product} className="py-3">
                   <div className="flex justify-between gap-2"><div><p className="text-sm font-semibold text-slate-800">{item.name}</p><p className="text-xs text-slate-400">{item.sku}</p></div><button onClick={() => removeCart(item.product)} className="text-rose-500 text-sm">×</button></div>
-                  <div className="grid grid-cols-[70px_1fr_80px] gap-2 mt-2"><input type="number" min="1" value={item.quantity} onChange={event => updateCart(item.product, 'quantity', event.target.value)} className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg" /><input type="number" value={item.sellingPrice} onChange={event => updateCart(item.product, 'sellingPrice', event.target.value)} className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg" /><p className="text-right font-bold text-sm text-slate-800 py-1.5">₹{Number(item.total).toFixed(2)}</p></div>
+                  <div className="grid grid-cols-[70px_1fr_80px] gap-2 mt-2"><input type="number" min="1" max={warehouseState.available(item.product)} value={item.quantity} onChange={event => updateCart(item.product, 'quantity', event.target.value)} className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg" /><input type="number" value={item.sellingPrice} onChange={event => updateCart(item.product, 'sellingPrice', event.target.value)} className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg" /><p className="text-right font-bold text-sm text-slate-800 py-1.5">₹{Number(item.total).toFixed(2)}</p></div>
                 </div>
               ))}
               {!cart.length && <div className="py-10 text-center text-sm text-slate-400">Cart is empty</div>}
@@ -152,7 +159,7 @@ const POS = () => {
                 <input type="number" min="0" value={paidAmount} onChange={event => setPaidAmount(event.target.value)} placeholder="Paid amount" className="px-3 py-2 text-sm border border-slate-200 rounded-lg" />
               </div>
               <div className="flex justify-between text-sm"><span className="text-slate-500">Balance Due</span><span className="font-bold text-rose-700">₹{balance.toFixed(2)}</span></div>
-              <button onClick={completeSale} disabled={submitting || cart.length === 0} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-bold shadow-sm">{submitting ? 'Processing...' : 'Complete Sale'}</button>
+              <button onClick={completeSale} disabled={submitting || !warehouseState.ready || cart.length === 0} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-bold shadow-sm">{submitting ? 'Processing...' : 'Complete Sale'}</button>
             </div>
           </div>
         </div>

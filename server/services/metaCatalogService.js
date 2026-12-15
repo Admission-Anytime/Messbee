@@ -3,6 +3,19 @@ const TenantSettings = require('../models/TenantSettings');
 const Product = require('../models/Product');
 const Channel = require('../models/Channel');
 
+// A listing request may finish after a newer edit or unpublish. Never save a stale product.
+async function saveSyncStatus(product, tenantId) {
+  const filter = { _id: product._id, tenantId, sku: product.sku };
+  filter.shop = product.shop ?? { $exists: false };
+  try {
+    await Product.updateOne(filter, { $set: {
+      metaSyncStatus: product.metaSyncStatus, metaSyncError: product.metaSyncError
+    } });
+  } catch (err) {
+    console.error('[MetaCatalogSync] Could not persist listing status:', err.message);
+  }
+}
+
 /**
  * Syncs a single product to Meta Commerce Catalog via Graph API Batch request.
  * @param {Object} product - The product mongoose document
@@ -112,7 +125,7 @@ exports.syncProductToMeta = async (product, tenantId, method = 'CREATE') => {
        product.metaSyncError = null;
     }
 
-    await product.save({ validateBeforeSave: false });
+    await saveSyncStatus(product, tenantId);
     console.log(`[MetaCatalogSync] Successfully synced product ${product.sku} to Meta Catalog.`);
 
   } catch (error) {
@@ -121,6 +134,6 @@ exports.syncProductToMeta = async (product, tenantId, method = 'CREATE') => {
     // Update product status to failed
     product.metaSyncStatus = 'failed';
     product.metaSyncError = error.response?.data?.error?.message || error.message;
-    await product.save({ validateBeforeSave: false });
+    await saveSyncStatus(product, tenantId);
   }
 };

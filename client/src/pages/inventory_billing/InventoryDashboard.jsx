@@ -1,3 +1,6 @@
+import { reorderQuantity } from './replenishment.mjs';
+import { loadProducts } from '../../services/inventoryApi';
+import WarehousePicker, { useWarehouse } from './WarehousePicker';
 import React, { useState, useEffect } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
@@ -23,7 +26,11 @@ const InventoryDashboard = () => {
   const [loadingLogs, setLoadingLogs] = useState(false);
   
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
-  const [adjustData, setAdjustData] = useState({ productId: '', newStockLevel: 0, notes: '' });
+  const warehouseState = useWarehouse(true);
+  const [differences, setDifferences] = useState([]);
+  const [adjustData, setAdjustData] = useState({ productId: '', newStockLevel: '', notes: '' });
+  const mismatch = differences.find(row => row._id === adjustData.productId);
+  const localStock = warehouseState.available(adjustData.productId);
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
@@ -45,7 +52,7 @@ const InventoryDashboard = () => {
         axios.get(`/inventory/logs?${params.toString()}`, { withCredentials: true }),
         axios.get('/inventory/low-stock', { withCredentials: true }),
         axios.get('/inventory/out-of-stock', { withCredentials: true }),
-        axios.get('/products?status=active&limit=100', { withCredentials: true }),
+        loadProducts(),
         axios.get('/inventory/summary', { withCredentials: true })
       ]);
       setLogs(logsRes.data.data);
@@ -53,8 +60,10 @@ const InventoryDashboard = () => {
       setLogPage(logsRes.data.pagination?.page || targetPage);
       setLowStock(lowRes.data.data);
       setOutOfStock(outRes.data.data);
-      setProducts(prodRes.data.data);
+      setProducts(prodRes);
       setSummary(summaryRes.data.data);
+      const comparison = await axios.get('/inventory/differences');
+      setDifferences(comparison.data.data);
     } catch (err) {
       toast.error('Failed to load inventory data');
     } finally {
@@ -91,11 +100,12 @@ const InventoryDashboard = () => {
       return;
     }
     const rows = [
-      ['Date', 'Product', 'SKU', 'Type', 'Quantity', 'Previous Stock', 'Final Stock', 'Notes'],
+      ['Date', 'Product', 'SKU', 'Warehouse', 'Type', 'Quantity', 'Previous Stock', 'Final Stock', 'Notes'],
       ...logs.map(log => [
         new Date(log.createdAt).toISOString(),
         log.product?.name || '',
         log.product?.sku || '',
+        log.warehouse?.name || '',
         log.type,
         log.quantity,
         log.previousStock,
@@ -115,12 +125,21 @@ const InventoryDashboard = () => {
   const handleAdjustStock = async (e) => {
     e.preventDefault();
     try {
-      await axios.post('/inventory/adjust', adjustData, { withCredentials: true });
+      if (!warehouseState.ready) return;
+      await axios.post('/inventory/adjust', {
+        ...adjustData, warehouse: warehouseState.warehouse || undefined, expected: localStock,
+        confirmCount: !!mismatch && !!adjustData.confirmCount,
+        expectedTotal: mismatch?.currentStock, expectedWarehouseTotal: mismatch?.warehouseTotal
+      });
+      warehouseState.refresh();
       toast.success('Stock adjusted successfully');
       setIsAdjustModalOpen(false);
-      setAdjustData({ productId: '', newStockLevel: 0, notes: '' });
+      setAdjustData({ productId: '', newStockLevel: '', notes: '' });
       fetchInventoryData();
     } catch (err) {
+      warehouseState.refresh();
+      setAdjustData(old => ({ ...old, confirmCount: false, newStockLevel: '' }));
+      fetchInventoryData();
       toast.error(err.response?.data?.message || 'Adjustment failed');
     }
   };
@@ -138,7 +157,11 @@ const InventoryDashboard = () => {
           </div>
         </div>
         <button 
-          onClick={() => setIsAdjustModalOpen(true)} 
+          onClick={() => {
+            warehouseState.refresh();
+            setAdjustData({ productId: '', newStockLevel: '', notes: '' });
+            setIsAdjustModalOpen(true);
+          }}
           className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg font-semibold text-sm flex items-center gap-2 transition-all shadow-sm"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -148,6 +171,14 @@ const InventoryDashboard = () => {
         </button>
       </div>
 
+      {differences.length > 0 && <details className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <summary className="cursor-pointer font-bold">{differences.length} stock records need review</summary>
+        <p className="my-2">Check physical counts before adjusting. No corrections are applied automatically.</p>
+        <div className="max-h-60 overflow-auto">{differences.map(item => <div key={item._id} className="border-t border-amber-200 py-2">
+          {item.name} ({item.sku}) · Product {item.currentStock} · Warehouse sum {item.warehouseTotal} {item.unit}
+          {item.minimum < 0 && ' · Negative warehouse stock'}
+        </div>)}</div>
+      </details>}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Products</p>
@@ -188,7 +219,10 @@ const InventoryDashboard = () => {
                 {outOfStock.map(p => (
                   <li key={p._id} className="text-sm font-medium text-slate-800 flex justify-between items-center bg-rose-50/50 p-2.5 rounded-lg border border-rose-100">
                     <span className="font-semibold text-slate-800">{p.name}</span>
-                    <span className="text-xs font-bold text-rose-600 bg-white px-2 py-0.5 rounded border border-rose-200">0 {p.unit}</span>
+                    <button className="text-xs font-bold text-rose-600 bg-white px-2 py-1 rounded border border-rose-200"
+                      onClick={() => navigate('/admin/purchase/bills', { state: { reorderItems: [p] } })}>
+                      {reorderQuantity(p) ? 'Restock +' + reorderQuantity(p) + ' ' + p.unit : 'Enter restock qty'}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -217,7 +251,7 @@ const InventoryDashboard = () => {
             ) : (
               <ul className="space-y-2">
                 {lowStock.map(p => {
-                  const deficit = Math.max((p.minimumStock - p.currentStock), 10);
+                  const deficit = reorderQuantity(p);
                   return (
                     <li key={p._id} className="text-sm font-medium text-slate-800 flex justify-between items-center bg-amber-50/40 p-2.5 rounded-lg border border-amber-100">
                       <div>
@@ -228,7 +262,7 @@ const InventoryDashboard = () => {
                         onClick={() => navigate('/admin/purchase/bills', { state: { reorderItems: [p] } })}
                         className="bg-white text-slate-700 border border-slate-200 px-2.5 py-1 rounded text-xs font-semibold hover:bg-slate-50 transition-all shadow-xs flex gap-1 items-center"
                       >
-                        Restock +{deficit}
+                        {deficit ? 'Restock +' + deficit : 'Enter restock qty'}
                       </button>
                     </li>
                   );
@@ -255,6 +289,8 @@ const InventoryDashboard = () => {
                   className="h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white outline-none focus:border-emerald-500"
                 >
                   <option value="">All types</option>
+                  <option value="opening">Opening</option>
+                  <option value="reconciliation">Reconciliation</option>
                   <option value="purchase">Purchase</option>
                   <option value="sale">Sale</option>
                   <option value="adjustment">Adjustment</option>
@@ -319,7 +355,7 @@ const InventoryDashboard = () => {
               {logs.map((log) => (
                 <tr key={log._id} className="hover:bg-slate-50/60 transition-colors">
                   <td className="px-4 py-3.5 text-xs sm:text-sm text-slate-500">{new Date(log.createdAt).toLocaleString()}</td>
-                  <td className="px-4 py-3.5 font-semibold text-slate-800">{log.product?.name}</td>
+                  <td className="px-4 py-3.5 font-semibold text-slate-800">{log.product?.name}<div className="text-xs font-normal text-slate-500">{log.warehouse?.name || (log.type === 'reconciliation' ? 'All warehouses' : '')}</div></td>
                   <td className="px-4 py-3.5">
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${log.type === 'sale' ? 'bg-rose-50 text-rose-700 border border-rose-200' : log.type === 'purchase' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
                       {log.type}
@@ -367,25 +403,36 @@ const InventoryDashboard = () => {
               <h2 className="text-lg font-bold text-slate-800">Manual Stock Adjustment</h2>
               <button onClick={() => setIsAdjustModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
             </div>
-            <form onSubmit={handleAdjustStock} className="p-5 space-y-4">
+            <form onSubmit={handleAdjustStock} className="max-h-[80vh] space-y-4 overflow-y-auto p-5">
+              <WarehousePicker state={{ ...warehouseState, select: id => {
+                warehouseState.select(id);
+                setAdjustData(old => ({ ...old, newStockLevel: '', confirmCount: false }));
+              } }} />
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Select Product *</label>
-                <select required value={adjustData.productId} onChange={e=>setAdjustData({...adjustData, productId:e.target.value})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800 bg-white">
+                <select required value={adjustData.productId} onChange={e=>setAdjustData({...adjustData, productId:e.target.value, confirmCount:false, newStockLevel:""})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800 bg-white">
                   <option value="">-- Choose Product --</option>
                   {products.map(p => <option key={p._id} value={p._id}>{p.name} (Current: {p.currentStock})</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">New Final Stock Level *</label>
-                <input type="number" required min="0" value={adjustData.newStockLevel} onChange={e=>setAdjustData({...adjustData, newStockLevel:Number(e.target.value)})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800" />
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Warehouse count * {warehouseState.ready && adjustData.productId && "(currently " + localStock + ")"}</label>
+                <input type="number" required step="any" min="0" value={adjustData.newStockLevel} onChange={e=>setAdjustData({...adjustData, newStockLevel:e.target.value,confirmCount:false})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800" />
               </div>
+              {mismatch && warehouseState.warehouse && warehouseState.ready && <label className="block rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+                Product total {mismatch.currentStock} · Warehouse sum {mismatch.warehouseTotal}
+                <span className="mt-2 block"><input type="checkbox" checked={!!adjustData.confirmCount}
+                  disabled={adjustData.newStockLevel === ''}
+                  onChange={e => setAdjustData({ ...adjustData, confirmCount: e.target.checked })} /> I verified all locations. Set product total to the new warehouse sum
+                  {adjustData.newStockLevel !== '' && ' (' + (mismatch.warehouseTotal - localStock + Number(adjustData.newStockLevel)) + ')'}</span>
+              </label>}
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">Adjustment Notes *</label>
                 <textarea required value={adjustData.notes} onChange={e=>setAdjustData({...adjustData, notes:e.target.value})} className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800" placeholder="Reason for adjustment" rows="2"></textarea>
               </div>
               <div className="flex justify-end space-x-3 pt-4 border-t border-slate-100">
                 <button type="button" onClick={()=>setIsAdjustModalOpen(false)} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors">Apply Adjustment</button>
+                <button type="submit" disabled={!warehouseState.ready} className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors">Apply Adjustment</button>
               </div>
             </form>
           </div>

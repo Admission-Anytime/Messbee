@@ -1,3 +1,6 @@
+import { commonSupplier, reorderLine } from './replenishment.mjs';
+import { loadProducts, loadSuppliers } from '../../services/inventoryApi';
+import WarehousePicker, { useWarehouse } from './WarehousePicker';
 import React, { useState, useEffect, useRef } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
@@ -5,6 +8,7 @@ import { generateInvoicePDF } from '../../utils/generateInvoicePDF';
 import { useLocation } from 'react-router-dom';
 
 const PurchaseModule = () => {
+  const warehouseState = useWarehouse();
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
@@ -19,37 +23,21 @@ const PurchaseModule = () => {
   const location = useLocation();
 
   useEffect(() => {
-    // 1. Fetch suppliers and products
-    Promise.all([
-      axios.get('/suppliers?limit=100', { withCredentials: true }),
-      axios.get('/products?status=active&limit=200', { withCredentials: true })
-    ]).then(([supplierRes, productRes]) => {
-      setSuppliers(supplierRes.data?.data || []);
-      setProducts(productRes.data?.data || []);
-    }).catch(err => toast.error('Failed to initialize purchase module'));
-  }, []);
-
-  // 2. Auto-fill cart if we arrived from "1-Click Reorder"
-  useEffect(() => {
-    if (location.state?.reorderItems && location.state.reorderItems.length > 0) {
-      const prefilledCart = location.state.reorderItems.map(p => {
-        const qty = Math.max((p.minimumStock - p.currentStock) || 10, 10);
-        const price = p.purchasePrice || 0;
-        const gst = p.gstPercentage || 18;
-        return {
-          product: p._id,
-          name: p.name,
-          quantity: qty,
-          purchasePrice: price,
-          discount: 0,
-          gst: gst,
-          total: (price * qty) * (1 + gst / 100)
-        };
-      });
-      
-      setCart(prefilledCart);
-      toast.success(`Cart auto-filled with ${prefilledCart.length} low-stock item(s)!`);
-    }
+    let cancelled = false;
+    Promise.all([loadSuppliers(), loadProducts()]).then(([vendors, items]) => {
+      if (cancelled) return;
+      setSuppliers(vendors);
+      setProducts(items);
+      if (location.state?.reorderItems?.length) {
+        // Recheck balances and prices when opening a saved dashboard link.
+        const ids = new Set(location.state.reorderItems.map(p => p._id));
+        const low = items.filter(p => ids.has(p._id) && p.currentStock <= p.minimumStock);
+        setSelectedSupplier(commonSupplier(low, vendors));
+        setCart(low.map(reorderLine));
+        if (!low.length) toast.info('These items are no longer low on stock or active.');
+      }
+    }).catch(() => { if (!cancelled) toast.error('Failed to initialize purchase module'); });
+    return () => { cancelled = true; };
   }, [location.state]);
 
   const addProductToCart = (productId) => {
@@ -59,6 +47,7 @@ const PurchaseModule = () => {
       toast.info('Product already in bill. Update quantity instead.');
       return;
     }
+    if (!cart.length && !selectedSupplier) setSelectedSupplier(commonSupplier([product], suppliers));
     setCart([...cart, { 
       product: product._id, 
       name: product.name, 
@@ -92,12 +81,15 @@ const PurchaseModule = () => {
   const grandTotal = cartTotal + Number(freight);
 
   const handleGenerateBill = async () => {
+    if (!warehouseState.ready) return toast.warning('Wait for warehouse details');
     if (!selectedSupplier) return toast.error('Select a supplier');
     if (cart.length === 0) return toast.error('Add at least one product');
+    if (cart.some(item => !(item.quantity > 0))) return toast.error('Enter a positive quantity for each item');
 
     try {
       setIsSubmitting(true);
       const payload = {
+        warehouse: warehouseState.warehouse || undefined,
         supplier: selectedSupplier,
         products: cart,
         freight: Number(freight),
@@ -362,6 +354,7 @@ const PurchaseModule = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <WarehousePicker state={warehouseState} />
             <h2 className="font-bold text-base text-slate-800 mb-3">Select Supplier</h2>
             <select value={selectedSupplier} onChange={(e) => setSelectedSupplier(e.target.value)} className="w-full p-2.5 text-sm border border-slate-200 rounded-lg outline-none focus:ring-2 focus:ring-[#10B981]/20 focus:border-[#10B981] text-slate-800 bg-white">
               <option value="">-- Choose Supplier --</option>
@@ -393,7 +386,7 @@ const PurchaseModule = () => {
                   {cart.map((item, i) => (
                     <tr key={i} className="hover:bg-slate-50/60">
                       <td className="px-3 py-2.5 font-semibold text-slate-800 text-sm">{item.name}</td>
-                      <td className="px-3 py-2.5"><input type="number" min="1" value={item.quantity} onChange={(e) => updateCartItem(i, 'quantity', e.target.value)} className="w-full border border-slate-200 p-1.5 rounded text-sm outline-none focus:border-[#10B981]" /></td>
+                      <td className="px-3 py-2.5"><input type="number" min="0" step="any" value={item.quantity} onChange={(e) => updateCartItem(i, 'quantity', e.target.value)} className="w-full border border-slate-200 p-1.5 rounded text-sm outline-none focus:border-[#10B981]" /></td>
                       <td className="px-3 py-2.5"><input type="number" value={item.purchasePrice} onChange={(e) => updateCartItem(i, 'purchasePrice', e.target.value)} className="w-full border border-slate-200 p-1.5 rounded text-sm outline-none focus:border-[#10B981]" /></td>
                       <td className="px-3 py-2.5"><input type="number" value={item.discount} onChange={(e) => updateCartItem(i, 'discount', e.target.value)} className="w-full border border-slate-200 p-1.5 rounded text-sm outline-none focus:border-[#10B981]" /></td>
                       <td className="px-3 py-2.5 text-xs font-semibold text-slate-600">{item.gst}%</td>

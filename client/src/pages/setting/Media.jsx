@@ -1,3 +1,7 @@
+import ProductManagement from '../inventory_billing/ProductManagement';
+import { defaults, StockFields } from '../inventory_billing/StockFields';
+import { loadCategories } from '../../services/inventoryApi';
+import { buildProductPayloadFromMedia } from '../inventory_billing/mediaItem.mjs';
 import { useState, useRef, useCallback, useEffect } from "react";
 import { toast } from "react-toastify";
 import axios from "../../context/axios";
@@ -112,43 +116,6 @@ function shareAssetOnWhatsApp(asset) {
   }
   const waUrl = `https://wa.me/?text=${encodeURIComponent(caption)}`;
   window.open(waUrl, "_blank", "noopener,noreferrer");
-}
-
-function parseNumericValue(raw) {
-  const cleaned = String(raw ?? "").replace(/[^\d.-]/g, "");
-  const num = parseFloat(cleaned);
-  return Number.isFinite(num) && num >= 0 ? num : 0;
-}
-
-function buildProductPayloadFromMedia(asset, fieldsOverride = null, categoryName = "General") {
-  const fields = Array.isArray(fieldsOverride) ? fieldsOverride : (asset?.fields || []);
-  const findField = (ids, labelRegex) =>
-    fields.find((f) => ids.includes(f?.id) && String(f?.value || "").trim()) ||
-    fields.find((f) => labelRegex.test(String(f?.label || "")) && String(f?.value || "").trim());
-
-  const nameField = findField(["name"], /name|title|product/i);
-  const purchaseField = findField(["purchaseRate"], /purchase|cost|buy/i);
-  const offerField = findField(["offerPrice"], /offer|sell|discount/i);
-  const mrpField = findField(["mrp"], /mrp|price/i);
-
-  const fallbackName = String(asset?.name || "New Product").replace(/\.[^/.]+$/, "").trim() || "New Product";
-  const name = String(nameField?.value || fallbackName).trim();
-  const purchasePrice = parseNumericValue(purchaseField?.value);
-  const sellingPrice = parseNumericValue(offerField?.value || mrpField?.value);
-
-  const descriptionLines = fields
-    .filter((f) => String(f?.label || "").trim() && String(f?.value || "").trim())
-    .map((f) => `${String(f.label).trim()}: ${String(f.value).trim()}`);
-
-  return {
-    name,
-    category: String(categoryName || "General").trim() || "General",
-    purchasePrice,
-    sellingPrice,
-    productImage: asset?.url || "",
-    description: descriptionLines.join("\n"),
-    status: "active",
-  };
 }
 
 const BADGE_CONFIG = {
@@ -534,181 +501,6 @@ function EditMediaDetailsModal({ asset, onClose, onSaved }) {
               {saving ? "Saving..." : "Save Details"}
             </button>
           </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Add To Inventory Product Modal ────────────────────────────────────────────
-function AddToInventoryModal({ asset, categories = [], onClose, onAdded }) {
-  const [name, setName] = useState("");
-  const [category, setCategory] = useState("General");
-  const [purchasePrice, setPurchasePrice] = useState("0");
-  const [sellingPrice, setSellingPrice] = useState("0");
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!asset) return;
-    const defaultCat = categories[0]?.name || "General";
-    const mapped = buildProductPayloadFromMedia(asset, null, defaultCat);
-    setName(mapped.name);
-    setCategory(mapped.category);
-    setPurchasePrice(String(mapped.purchasePrice));
-    setSellingPrice(String(mapped.sellingPrice));
-  }, [asset, categories]);
-
-  if (!asset) return null;
-
-  const handleCreateProduct = async () => {
-    if (!name.trim()) {
-      toast.error("Product name is required.");
-      return;
-    }
-    if (!category.trim()) {
-      toast.error("Category is required.");
-      return;
-    }
-    const pPrice = parseNumericValue(purchasePrice);
-    const sPrice = parseNumericValue(sellingPrice);
-    const basePayload = buildProductPayloadFromMedia(asset, null, category.trim());
-
-    setSaving(true);
-    try {
-      const { data } = await axios.post("/products", {
-        ...basePayload,
-        name: name.trim(),
-        category: category.trim(),
-        purchasePrice: pPrice,
-        sellingPrice: sPrice,
-      });
-      if (data?.success) {
-        toast.success(`"${name.trim()}" added to Inventory Products!`);
-        onAdded && onAdded(data.data);
-        onClose();
-      } else {
-        toast.error(data?.message || "Failed to add product to Inventory");
-      }
-    } catch (err) {
-      toast.error(err?.response?.data?.message || err?.message || "Failed to add product to Inventory");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col"
-        style={{ animation: "popIn 0.2s ease" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between px-6 pt-5 pb-3 border-b border-slate-100">
-          <div className="min-w-0 pr-3">
-            <h3 className="text-lg font-bold text-slate-900">Add to Inventory Products</h3>
-            <p className="text-xs text-slate-500 truncate mt-0.5">{asset.name}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center text-lg transition"
-          >
-            ×
-          </button>
-        </div>
-
-        <div className="p-6 space-y-4">
-          {asset.type === "IMAGE" && asset.url && (
-            <div className="flex items-center gap-3 bg-slate-50 border border-slate-200/80 rounded-xl p-2.5">
-              <img src={getLocalUrl(asset.url)} alt={asset.name} className="w-12 h-12 rounded-lg object-cover border border-slate-200" />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-700 truncate">{asset.name}</p>
-                <p className="text-[11px] text-slate-400">Image URL will be attached automatically</p>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Product Name *</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Enter product name"
-              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Category *</label>
-            {categories.length > 0 ? (
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200 bg-white"
-              >
-                {categories.map((cat) => (
-                  <option key={cat._id || cat.name} value={cat.name}>
-                    {cat.name}
-                  </option>
-                ))}
-                {!categories.some((c) => c.name === "General") && (
-                  <option value="General">General</option>
-                )}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="e.g. General"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
-              />
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Purchase Price</label>
-              <input
-                type="number"
-                min="0"
-                value={purchasePrice}
-                onChange={(e) => setPurchasePrice(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Selling Price</label>
-              <input
-                type="number"
-                min="0"
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
-              />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-400">
-            SKU &amp; Barcode are auto-generated by Inventory. Extra custom fields (MRP, Expiry, Product Link) are saved in Description.
-          </p>
-        </div>
-
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2 bg-slate-50/50">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 transition"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleCreateProduct}
-            disabled={saving}
-            className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition disabled:opacity-60"
-          >
-            {saving ? "Adding..." : "Add to Inventory"}
-          </button>
         </div>
       </div>
     </div>
@@ -1177,7 +969,7 @@ const TAB_ACCEPT = {
 };
 
 // ─── Upload Modal ───────────────────────────────────────────────────────────────
-function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets", existingAssets = [], categories = [] }) {
+function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets", existingAssets = [] }) {
   const [dragOver, setDragOver] = useState(false);
   const [uploadFiles, setUploadFiles] = useState([]);
   const [completedCount, setCompletedCount] = useState(0); // files that finished (success OR error)
@@ -1186,7 +978,32 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
   const [fieldErrors, setFieldErrors] = useState({});
   const [savingDetails, setSavingDetails] = useState(false);
   const [addToInventory, setAddToInventory] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState("General");
+  const [stockSetup, setStockSetup] = useState(null);
+  const [stockValues, setStockValues] = useState({});
+
+  useEffect(() => {
+    if (!open || !addToInventory) {
+      setStockSetup(null);
+      return;
+    }
+    let live = true;
+    Promise.all([axios.get('/products/master'), loadCategories()])
+      .then(([{ data }, categories]) => {
+        if (!live) return;
+        // Name, image and prices come from each uploaded asset. Never repeat SKU or opening stock.
+        const excluded = ['name', 'sku', 'barcode', 'productImage', 'description', 'purchasePrice', 'sellingPrice', 'currentStock', 'variants'];
+        const config = { ...data, fields: data.fields.filter(f => !excluded.includes(f.key)) };
+        setStockValues(defaults(config));
+        setStockSetup({ config, categories });
+      })
+      .catch(() => {
+        if (live) {
+          setAddToInventory(false);
+          toast.error('Could not load Inventory Master. Retry to add stock items.');
+        }
+      });
+    return () => { live = false; };
+  }, [open, addToInventory]);
   const fileInputRef = useRef();
   const rollingBackRef = useRef(false);
 
@@ -1201,9 +1018,8 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
     } else {
       setCustomFields(loadSavedFieldTemplate());
       setFieldErrors({});
-      setSelectedCategory(categories[0]?.name || "General");
     }
-  }, [open, categories]);
+  }, [open]);
 
   const handleFiles = (files) => {
     const incoming = Array.from(files || []);
@@ -1284,27 +1100,34 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
       return;
     }
 
+    if (addToInventory && !stockSetup) return;
+    if (addToInventory && validAssets.length > 1 && stockSetup.config.fields.some(f =>
+      f.unique && !f.archived && stockValues.customFields[f.key])) {
+      toast.error('Use Add to inventory on each file to enter unique values separately.');
+      return;
+    }
+
     const syncAssetsToInventory = async (assetsToSync, fieldsForSync) => {
       if (!addToInventory || assetsToSync.length === 0) return { added: 0, failed: 0, lastError: "" };
       let added = 0;
       let failed = 0;
       let lastError = "";
-      await Promise.all(
-        assetsToSync.map(async (asset) => {
-          try {
-            const payload = buildProductPayloadFromMedia(asset, fieldsForSync, selectedCategory);
-            const { data } = await axios.post("/products", payload);
-            if (data?.success) added += 1;
-            else {
-              failed += 1;
-              lastError = data?.message || "Failed to add product";
-            }
-          } catch (err) {
+      // Sequential creation lets the server issue a distinct automatic SKU per asset.
+      for (const asset of assetsToSync) {
+        try {
+          const payload = { ...stockValues, ...buildProductPayloadFromMedia(asset, fieldsForSync) };
+          delete payload.variants;
+          const { data } = await axios.post("/products", payload);
+          if (data?.success) added += 1;
+          else {
             failed += 1;
-            lastError = err?.response?.data?.message || err?.message || "Failed to add product";
+            lastError = data?.message || "Failed to add product";
           }
-        })
-      );
+        } catch (err) {
+          failed += 1;
+          lastError = err?.response?.data?.message || err?.message || "Failed to add product";
+        }
+      }
       return { added, failed, lastError };
     };
 
@@ -1528,7 +1351,7 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
               />
 
               {/* Also add to Inventory Products toggle */}
-              <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3.5 flex flex-col gap-3">
                 <label className="flex items-center gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -1542,34 +1365,10 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
                   </div>
                 </label>
 
-                {addToInventory && (
-                  <div className="sm:w-48">
-                    {categories.length > 0 ? (
-                      <select
-                        value={selectedCategory}
-                        onChange={(e) => setSelectedCategory(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-blue-200 rounded-xl outline-none focus:border-emerald-400"
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat._id || cat.name} value={cat.name}>
-                            {cat.name}
-                          </option>
-                        ))}
-                        {!categories.some((c) => c.name === "General") && (
-                          <option value="General">General</option>
-                        )}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={selectedCategory}
-                        onChange={(e) => setSelectedCategory(e.target.value)}
-                        placeholder="Category (e.g. General)"
-                        className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-blue-200 rounded-xl outline-none focus:border-emerald-400"
-                      />
-                    )}
-                  </div>
-                )}
+                {addToInventory && (stockSetup ? <>
+                  <p className="text-xs text-slate-600">These inventory fields apply to all uploads. Use each file’s Add to inventory action for unique values.</p>
+                  <StockFields {...stockSetup} products={[]} row={stockValues} setRow={setStockValues} />
+                </> : <p>Loading inventory fields…</p>)}
               </div>
             </div>
           )}
@@ -1584,7 +1383,7 @@ function UploadModal({ open, onClose, onUploadComplete, activeTab = "All Assets"
             </button>
             <button
               onClick={handleDone}
-              disabled={!allDone || savingDetails}
+              disabled={!allDone || savingDetails || (addToInventory && !stockSetup)}
               className={`px-6 py-2 text-sm font-semibold rounded-xl transition ${
                 allDone && !savingDetails
                   ? "bg-green-500 hover:bg-green-600 text-white shadow-sm"
@@ -1618,18 +1417,6 @@ export default function MediaGallery() {
   const [showUpload, setShowUpload] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);   // asset to confirm delete
   const [selectedIds, setSelectedIds] = useState([]);        // bulk selection
-  const [categories, setCategories] = useState([]);
-
-  const fetchCategories = async () => {
-    try {
-      const { data } = await axios.get("/categories");
-      const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : []);
-      setCategories(list);
-    } catch {
-      // Categories are optional fallback to text input
-      setCategories([]);
-    }
-  };
 
   const fetchMedia = async () => {
     try {
@@ -1649,7 +1436,6 @@ export default function MediaGallery() {
 
   useEffect(() => {
     fetchMedia();
-    fetchCategories();
   }, []);
 
   useEffect(() => {
@@ -1770,11 +1556,10 @@ export default function MediaGallery() {
         onSaved={handleDetailsSaved}
       />
 
-      <AddToInventoryModal
-        asset={inventoryTargetAsset}
-        categories={categories}
-        onClose={() => setInventoryTargetAsset(null)}
-      />
+      {inventoryTargetAsset && <ProductManagement
+        initialItem={buildProductPayloadFromMedia(inventoryTargetAsset)}
+        onDismiss={() => setInventoryTargetAsset(null)}
+      />}
 
       <UploadModal
         open={showUpload}
@@ -1782,7 +1567,6 @@ export default function MediaGallery() {
         onUploadComplete={handleUploadComplete}
         activeTab={activeTab}
         existingAssets={assets}
-        categories={categories}
       />
 
       {/* ── PREVIEW LIGHTBOX MODAL ── */}

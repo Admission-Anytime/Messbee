@@ -1,3 +1,4 @@
+import { loadProducts } from '../../services/inventoryApi';
 import React, { useEffect, useState } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
@@ -32,12 +33,12 @@ const StockTransfer = () => {
       const [transferRes, warehouseRes, productRes] = await Promise.all([
         axios.get(`/stock-transfers?${params.toString()}`, { withCredentials: true }),
         axios.get('/warehouses?limit=100&status=active', { withCredentials: true }),
-        axios.get('/products?limit=1000&status=active', { withCredentials: true })
+        loadProducts()
       ]);
       setTransfers(transferRes.data?.data || []);
       setTotalPages(transferRes.data?.pagination?.pages || 1);
       setWarehouses(warehouseRes.data?.data || []);
-      setProducts(productRes.data?.data || []);
+      setProducts(productRes);
     } catch (error) {
       toast.error('Failed to load stock transfers');
     } finally {

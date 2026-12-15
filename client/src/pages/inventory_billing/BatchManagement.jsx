@@ -1,3 +1,4 @@
+import { loadProducts } from '../../services/inventoryApi';
 import React, { useEffect, useState } from 'react';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
@@ -33,13 +34,13 @@ const BatchManagement = () => {
       if (expiryWithin) params.set('expiryWithin', expiryWithin);
       const [batchRes, productRes, warehouseRes, summaryRes] = await Promise.all([
         axios.get(`/batches?${params.toString()}`, { withCredentials: true }),
-        axios.get('/products?limit=1000&status=active', { withCredentials: true }),
+        loadProducts(),
         axios.get('/warehouses?limit=100&status=active', { withCredentials: true }),
         axios.get('/batches/expiry-summary', { withCredentials: true })
       ]);
       setBatches(batchRes.data?.data || []);
       setTotalPages(batchRes.data?.pagination?.pages || 1);
-      setProducts(productRes.data?.data || []);
+      setProducts(productRes);
       setWarehouses(warehouseRes.data?.data || []);
       setSummary(summaryRes.data?.data || summary);
     } catch (error) {
