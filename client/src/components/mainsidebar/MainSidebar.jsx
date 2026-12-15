@@ -1,5 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useState, useMemo, useRef, useEffect, useContext } from "react";
+import { commerceLinks, matchesMenuLink, commercePath } from "./commerceMenu.mjs";
+import CommerceLinks from "./CommerceLinks";
 import { Link, useLocation, useNavigate } from "react-router-dom"; 
 import { Icon } from "@iconify/react";
 import { Bars3Icon } from "@heroicons/react/24/outline";
@@ -62,31 +64,7 @@ const MENU_ITEMS = [
         title: "Commerce",
         icon: "feather:shopping-cart",
         isSubmenu: true,
-        children: [
-          { title: "Payment list", path: "/admin/commerce/payments", icon: "feather:dollar-sign" },
-          { title: "WhatsApp Catalog", path: "/admin/commerce/products", icon: "feather:package" },
-          { title: "Commerce Inventory", path: "/admin/commerce/inventory", icon: "feather:archive" },
-          { title: "Categories", path: "/admin/inventory/categories", icon: "feather:layers" },
-          { title: "Products", path: "/admin/inventory/products", icon: "feather:box" },
-          { title: "Warehouses", path: "/admin/inventory/warehouses", icon: "feather:map-pin" },
-          { title: "Batches & Expiry", path: "/admin/inventory/batches", icon: "feather:calendar" },
-          { title: "Stock Transfers", path: "/admin/inventory/transfers", icon: "feather:repeat" },
-          { title: "Stock Count", path: "/admin/inventory/counts", icon: "feather:clipboard" },
-          { title: "Stock Logs", path: "/admin/inventory/logs", icon: "feather:clipboard" },
-          { title: "Suppliers", path: "/admin/purchase/suppliers", icon: "feather:truck" },
-          { title: "Purchase Workflow", path: "/admin/purchase/workflow", icon: "feather:clipboard" },
-          { title: "Purchase Bills", path: "/admin/purchase/bills", icon: "feather:file-plus" },
-          { title: "Customers", path: "/admin/sales/customers", icon: "feather:users" },
-          { title: "Sales Workflow", path: "/admin/sales/workflow", icon: "feather:clipboard" },
-          { title: "POS", path: "/admin/sales/pos", icon: "feather:shopping-cart" },
-          { title: "Sales Bills", path: "/admin/sales/invoices", icon: "feather:dollar-sign" },
-          { title: "Sales Report", path: "/admin/billing/reports/sales", icon: "feather:trending-up" },
-          { title: "Purchase Report", path: "/admin/billing/reports/purchase", icon: "feather:trending-down" },
-          { title: "Inventory Report", path: "/admin/billing/reports/inventory", icon: "feather:bar-chart-2" },
-          { title: "GST Report", path: "/admin/billing/reports/gst", icon: "feather:percent" },
-          { title: "Billing Settings", path: "/admin/billing/settings", icon: "feather:credit-card" },
-          { title: "Accounting", path: "/admin/accounting", icon: "feather:book-open" },
-        ],
+        children: commerceLinks,
       },
       { title: "Automation", path: "/admin/automation", icon: "feather:cpu" },
       { title: "Developer API", path: "/admin/developer/api", icon: "feather:code" },
@@ -152,7 +130,9 @@ const SidebarItem = ({ item, unreadCount, isActive, isExpanded, openSubmenu, act
 
   const isOpen = openSubmenu === item.title || !!item._forceOpen;
   const isFloatingOpen = activeFloating === item.title;
-  const isChildActive = item.children?.some((child) => window.location.pathname.includes(child.path));
+  const isChildActive = item.children?.some(child =>
+    item.title === 'Commerce' ? isActive(child.path) : window.location.pathname.includes(child.path)
+  );
   const active = isActive(item.path);
 
   const activeClass = "bg-[#EBF5F0] text-slate-900 border-l-4 border-[#10B981]";
@@ -248,7 +228,9 @@ const SidebarItem = ({ item, unreadCount, isActive, isExpanded, openSubmenu, act
         </button>
         <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? "max-h-[55vh] opacity-100" : "max-h-0 opacity-0 pointer-events-none"}`}>
           <div className="bg-white py-1 space-y-0.5 border-l border-slate-100 ml-6 pl-2 max-h-[55vh] overflow-y-auto sidebar-scroll">
-            {item.children.map((sub, idx) => {
+            {item.title === 'Commerce' ?
+              <CommerceLinks links={item.children} isActive={isActive} searching={item._forceOpen} /> :
+              item.children.map((sub, idx) => {
               const subFeature = SUBITEM_PLAN_FEATURES[sub.path];
               const isSubMetaRestricted = isFreeTier && (sub.path.includes("/templates") || sub.path === "/admin/settings/onboarding");
               const isSubLocked = isSubMetaRestricted || (subFeature ? !hasPlanFeature(currentPlan, subFeature, user) : false);
@@ -358,7 +340,7 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
   const [isProfilePopupOpen, setIsProfilePopupOpen] = useState(false);
   const profilePopupRef = useRef(null);
 
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => commercePath(location.pathname) === path;
   const handleSubmenuToggle = (title) => setOpenSubmenu((prev) => (prev === title ? "" : title));
 
   // Submenus are controlled only by explicit menu clicks.
@@ -449,7 +431,7 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
           if (item.isSubmenu && item.children) {
             const filteredAllowedChildren = item.children.filter((child) => hasAccessToItem(child.title));
             const matchedChildren = filteredAllowedChildren.filter((child) =>
-              child.title.toLowerCase().includes(q)
+              matchesMenuLink(child, q)
             );
             if (matchedChildren.length > 0) {
               return { ...item, children: matchedChildren, _forceOpen: true };
@@ -460,6 +442,9 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
         .filter(Boolean),
     })).filter((cat) => cat.items.length > 0);
   }, [isExpired, searchQuery, rolePermissions, user?.role]);
+
+  const floatingLinks = filteredMenuItems.flatMap(section => section.items)
+    .find(item => item.title === activeFloating)?.children || [];
 
   const handleCollapsedSearchClick = () => { setIsOpen(true); setTimeout(() => searchInputRef.current?.focus(), 100); };
 
@@ -500,7 +485,9 @@ const MainSidebar = ({ isOpen, setIsOpen }) => {
               <button onClick={() => setActiveFloating(null)} className="text-slate-400 hover:text-red-500"><Icon icon="feather:x" /></button>
             </div>
             <div className="flex flex-col gap-1 max-h-[60vh] overflow-y-auto sidebar-scroll">
-              {MENU_ITEMS[0].items.find((i) => i.title === activeFloating)?.children?.map((sub, idx) => {
+              {activeFloating === 'Commerce' ?
+                <CommerceLinks links={floatingLinks} isActive={isActive} onSelect={() => setActiveFloating(null)} /> :
+                floatingLinks.map((sub, idx) => {
                 const subFeature = SUBITEM_PLAN_FEATURES[sub.path];
                 const currentPlan = (user?.subscriptionPlan || "free").toLowerCase();
                 const isSubLocked = subFeature ? !hasPlanFeature(currentPlan, subFeature) : false;

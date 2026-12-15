@@ -1,10 +1,8 @@
 const mongoose = require('mongoose');
 const StockTransfer = require('../models/StockTransfer');
-const Product = require('../models/Product');
 const Warehouse = require('../models/Warehouse');
-const StockBalance = require('../models/StockBalance');
 const ProductBatch = require('../models/ProductBatch');
-const InventoryLog = require('../models/InventoryLog');
+const { postMovement } = require('../services/stockMovement');
 
 const tenantIdFor = req => req.user.tenantId || req.user._id;
 
@@ -73,6 +71,47 @@ exports.createTransfer = async (req, res) => {
   }
 };
 
+async function moveItems(session, transfer, user, reverse) {
+  const { tenantId, fromWarehouse, toWarehouse } = transfer;
+  const from = reverse ? toWarehouse : fromWarehouse;
+  const to = reverse ? fromWarehouse : toWarehouse;
+  for (const item of transfer.items) {
+    const { product, quantity, variant } = item;
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Invalid transfer quantity');
+    let sourceBatch, destinationBatch;
+    if (item.batch) {
+      const original = await ProductBatch.findOne({
+        _id: item.batch, tenantId, product, warehouse: fromWarehouse
+      }).session(session);
+      if (!original) throw new Error('Source batch not found');
+      const key = { tenantId, product, batchNumber: original.batchNumber };
+      sourceBatch = await ProductBatch.findOneAndUpdate(
+        { ...key, warehouse: from, quantity: { $gte: quantity } },
+        { $inc: { quantity: -quantity } }, { session }
+      );
+      if (!sourceBatch) throw new Error('Insufficient batch quantity to move');
+      const { manufacturingDate, expiryDate, purchasePrice, status } = sourceBatch;
+      destinationBatch = await ProductBatch.findOneAndUpdate(
+        { ...key, warehouse: to },
+        { $inc: { quantity }, $setOnInsert: { manufacturingDate, expiryDate, purchasePrice, status } },
+        { session, upsert: true, new: true }
+      );
+    }
+    const details = {
+      tenantId, user, product, variant, referenceId: transfer._id, referenceNumber: transfer.transferNumber,
+      notes: reverse ? 'Transfer reversed' : 'Warehouse transfer'
+    };
+    await postMovement(session, {
+      ...details, warehouse: from, batch: sourceBatch?._id, delta: -quantity,
+      type: reverse ? 'transfer-reversal' : 'transfer-out'
+    });
+    await postMovement(session, {
+      ...details, warehouse: to, batch: destinationBatch?._id, delta: quantity,
+      type: reverse ? 'transfer-reversal' : 'transfer-in'
+    });
+  }
+}
+
 exports.postTransfer = async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -83,85 +122,7 @@ exports.postTransfer = async (req, res) => {
     if (transfer.status === 'posted') throw new Error('Stock transfer is already posted');
     if (transfer.status === 'cancelled') throw new Error('Cancelled stock transfer cannot be posted');
 
-    for (const item of transfer.items) {
-      const quantity = Number(item.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Transfer quantities must be positive whole numbers');
-
-      const product = await Product.findOne({ _id: item.product, tenantId }).session(session);
-      if (!product) throw new Error('One or more transfer products were not found');
-
-      const source = await StockBalance.findOne({
-        tenantId,
-        warehouse: transfer.fromWarehouse,
-        product: item.product
-      }).session(session);
-      if (!source || source.quantity < quantity) {
-        throw new Error(`Insufficient stock for ${product.name} at source warehouse`);
-      }
-
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: transfer.fromWarehouse, product: item.product },
-        { $inc: { quantity: -quantity } },
-        { session }
-      );
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: transfer.toWarehouse, product: item.product },
-        { $inc: { quantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-
-      if (item.batch) {
-        const batch = await ProductBatch.findOne({
-          _id: item.batch,
-          tenantId,
-          product: item.product,
-          warehouse: transfer.fromWarehouse
-        }).session(session);
-        if (!batch || batch.quantity < quantity) throw new Error(`Insufficient stock in batch ${batch?.batchNumber || ''}`);
-        await ProductBatch.findOneAndUpdate(
-          { _id: item.batch, tenantId },
-          { $inc: { quantity: -quantity } },
-          { session }
-        );
-      }
-
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'transfer-out',
-        quantity: -quantity,
-        previousStock: source.quantity,
-        newStock: source.quantity - quantity,
-        referenceId: transfer._id,
-        referenceNumber: transfer.transferNumber,
-        warehouse: transfer.fromWarehouse,
-        batch: item.batch,
-        variant: item.variant,
-        notes: `Transferred to warehouse`
-      }], { session });
-
-      const destination = await StockBalance.findOne({
-        tenantId,
-        warehouse: transfer.toWarehouse,
-        product: item.product
-      }).session(session);
-      const previousDestination = (destination?.quantity || 0) - quantity;
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'transfer-in',
-        quantity,
-        previousStock: previousDestination,
-        newStock: destination?.quantity || quantity,
-        referenceId: transfer._id,
-        referenceNumber: transfer.transferNumber,
-        warehouse: transfer.toWarehouse,
-        batch: item.batch,
-        variant: item.variant,
-        notes: `Transferred from source warehouse`
-      }], { session });
-
-    }
+    await moveItems(session, transfer, req.user._id, false);
 
     transfer.status = 'posted';
     transfer.postedBy = req.user._id;
@@ -187,71 +148,7 @@ exports.reverseTransfer = async (req, res) => {
     if (!transfer) throw new Error('Stock transfer not found');
     if (transfer.status !== 'posted') throw new Error('Only posted transfers can be reversed');
 
-    for (const item of transfer.items) {
-      const quantity = Number(item.quantity);
-      const destination = await StockBalance.findOne({
-        tenantId,
-        warehouse: transfer.toWarehouse,
-        product: item.product
-      }).session(session);
-      if (!destination || destination.quantity < quantity) {
-        throw new Error('Destination warehouse has insufficient stock to reverse this transfer');
-      }
-      const source = await StockBalance.findOne({
-        tenantId,
-        warehouse: transfer.fromWarehouse,
-        product: item.product
-      }).session(session);
-
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: transfer.toWarehouse, product: item.product },
-        { $inc: { quantity: -quantity } },
-        { session }
-      );
-      await StockBalance.findOneAndUpdate(
-        { tenantId, warehouse: transfer.fromWarehouse, product: item.product },
-        { $inc: { quantity } },
-        { upsert: true, setDefaultsOnInsert: true, session }
-      );
-
-      if (item.batch) {
-        await ProductBatch.findOneAndUpdate(
-          { _id: item.batch, tenantId, product: item.product, warehouse: transfer.fromWarehouse },
-          { $inc: { quantity } },
-          { session }
-        );
-      }
-
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'transfer-reversal',
-        quantity: -quantity,
-        previousStock: destination.quantity,
-        newStock: destination.quantity - quantity,
-        referenceId: transfer._id,
-        referenceNumber: transfer.transferNumber,
-        warehouse: transfer.toWarehouse,
-        batch: item.batch,
-        variant: item.variant,
-        notes: `Reversal of transfer ${transfer.transferNumber}`
-      }], { session });
-
-      await InventoryLog.create([{
-        tenantId,
-        product: item.product,
-        type: 'transfer-reversal',
-        quantity,
-        previousStock: source?.quantity || 0,
-        newStock: (source?.quantity || 0) + quantity,
-        referenceId: transfer._id,
-        referenceNumber: transfer.transferNumber,
-        warehouse: transfer.fromWarehouse,
-        batch: item.batch,
-        variant: item.variant,
-        notes: `Stock returned from transfer ${transfer.transferNumber}`
-      }], { session });
-    }
+    await moveItems(session, transfer, req.user._id, true);
 
     transfer.status = 'cancelled';
     transfer.cancelledAt = new Date();

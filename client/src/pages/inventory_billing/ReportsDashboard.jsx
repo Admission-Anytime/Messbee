@@ -1,3 +1,4 @@
+import { loadProducts } from '../../services/inventoryApi';
 import React, { useState, useEffect } from 'react';
 import axios from '../../context/axios';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -40,13 +41,13 @@ const ReportsDashboard = () => {
         axios.get('/reports/dashboard', { withCredentials: true }),
         axios.get('/reports/sales', { withCredentials: true }),
         axios.get('/reports/purchases', { withCredentials: true }),
-        axios.get('/products?limit=1000', { withCredentials: true }).catch(() => ({ data: { data: [] } })),
+        loadProducts(true).catch(() => []),
         axios.get('/reports/inventory', { withCredentials: true }).catch(() => ({ data: { data: null } }))
       ]);
       setStats(statsRes.data.data);
       setSalesReport(salesRes.data.data);
       setPurchaseReport(purchaseRes.data.data);
-      setProducts(productsRes.data.data || []);
+      setProducts(productsRes);
       if (inventoryRes.data.data) setInventoryReport(inventoryRes.data.data);
     } catch (err) {
       console.error(err);

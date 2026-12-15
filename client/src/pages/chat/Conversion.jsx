@@ -9,7 +9,7 @@ import { fetchWhatsAppTemplates, mergeTemplates, getLocalTemplates, getTemplateH
 import { getBackendFileUrl } from "../../utils/urlHelper";
 import { formatWhatsAppMarkdown } from "../../utils/markdownParser";
 import { showToast } from "../../utils/showToast";
-import { getProducts } from "../../services/CommerceApi";
+import { loadCatalogProducts } from "../../services/inventoryApi";
 import {
    PaperClipIcon, FaceSmileIcon, EllipsisVerticalIcon,
    TrashIcon, NoSymbolIcon, UserCircleIcon,
@@ -549,18 +549,15 @@ const Conversion = ({
 
    // Load store products when Product Picker is opened
    useEffect(() => {
-      if (showProductPicker && catalogProducts.length === 0) {
-         setLoadingProducts(true);
-         getProducts()
-            .then(res => {
-               const list = res?.data?.products || res?.products || res?.data || [];
-               setCatalogProducts(Array.isArray(list) ? list : []);
-            })
-            .catch(err => {
-               console.error("Failed to load products for chat:", err);
-            })
-            .finally(() => setLoadingProducts(false));
-      }
+      if (!showProductPicker) return;
+      let live = true;
+      setLoadingProducts(true);
+      setCatalogProducts([]);
+      loadCatalogProducts()
+         .then(list => { if (live) setCatalogProducts(list); })
+         .catch(err => console.error('Failed to load products for chat:', err))
+         .finally(() => { if (live) setLoadingProducts(false); });
+      return () => { live = false; };
    }, [showProductPicker]);
 
    const filteredCatalogProducts = useMemo(() => {

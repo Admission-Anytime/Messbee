@@ -1,3 +1,4 @@
+import { loadCatalogProducts } from '../../services/inventoryApi';
 /* eslint-disable react/prop-types */
 import { useState, useEffect, useRef, useContext } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -393,23 +394,9 @@ const CreateTemplate = () => {
     const fetchCatalog = async () => {
       try {
         setLoadingProducts(true);
-        let prods = [];
-        try {
-          const res = await axios.get('/commerce/products');
-          prods = res.data?.data || res.data?.products || (Array.isArray(res.data) ? res.data : []);
-        } catch (_) {}
-
-        if (!prods || prods.length === 0) {
-          try {
-            const res2 = await axios.get('/products?limit=50');
-            prods = res2.data?.data || res2.data?.products || (Array.isArray(res2.data) ? res2.data : []);
-          } catch (_) {}
-        }
-
-        if (Array.isArray(prods) && prods.length > 0) {
-          setCatalogProducts(prods);
-          setSelectedLtoProduct(prods[0]);
-        }
+        const prods = await loadCatalogProducts();
+        setCatalogProducts(prods);
+        setSelectedLtoProduct(prods[0] || null);
       } catch (err) {
         console.warn('Error fetching catalog products for template preview:', err);
       } finally {
