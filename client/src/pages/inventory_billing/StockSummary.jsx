@@ -3,7 +3,7 @@ import { getBackendFileUrl } from '../../utils/urlHelper';
 import { categoryId, isListed } from '../../services/inventoryApi';
 import { downloadCsv } from './stockExport.mjs';
 import React, { useState } from 'react';
-import { action, display, input } from './StockFields';
+import { action, ancestry, display, input } from './StockFields';
 
 const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 function totals(rows, listing) {
@@ -80,6 +80,55 @@ export default function StockSummary({ config, categories, products, edit, remov
       </table>
     </div>;
   }
+  function renderTallyTree(items) {
+    const root = { key: 'Primary', label: 'Primary', children: new Map(), items: [] };
+    for (const row of items) {
+      const chain = ancestry(config, row.stockGroup).map((g) => g.name);
+      let node = root;
+      for (const seg of chain) {
+        if (!node.children.has(seg)) {
+          node.children.set(seg, { key: `${node.key}/${seg}`, label: seg, children: new Map(), items: [] });
+        }
+        node = node.children.get(seg);
+      }
+      node.items.push(row);
+    }
+
+    const collectAll = (node) => {
+      const all = [...node.items];
+      for (const child of node.children.values()) all.push(...collectAll(child));
+      return all;
+    };
+
+    const renderNode = (node, depth = 0) => {
+      const allRows = collectAll(node);
+      if (allRows.length === 0) return null;
+      return (
+        <details key={node.key} open className={`border-t border-slate-100 ${depth > 0 ? 'ml-5 border-l border-slate-200 pl-3' : ''}`}>
+          <summary className="cursor-pointer py-2.5 pr-3 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-800 hover:bg-slate-50/70 rounded-lg px-2">
+            <span className="flex items-center gap-2">
+              <span className="text-emerald-600">{depth === 0 ? '◆' : '▸'}</span>
+              <span>{node.label}</span>
+              <span className="text-xs font-semibold text-slate-400">({allRows.length})</span>
+            </span>
+            <span className="text-xs font-semibold text-slate-600">{totals(allRows, listing)}</span>
+          </summary>
+          <div className="space-y-1 pb-2">
+            {[...node.children.values()].map((child) => renderNode(child, depth + 1))}
+            {node.items.length > 0 && <div className="mt-1 rounded-xl border border-slate-100 overflow-hidden">{table(node.items)}</div>}
+          </div>
+        </details>
+      );
+    };
+
+    return (
+      <div className="p-3 space-y-1">
+        {[...root.children.values()].map((child) => renderNode(child, 0))}
+        {root.items.length > 0 && renderNode({ ...root, children: new Map() }, 0)}
+      </div>
+    );
+  }
+
   function grouped(items, by, nested = false) {
     const buckets = new Map();
     for (const row of items) {
@@ -103,14 +152,17 @@ export default function StockSummary({ config, categories, products, edit, remov
         <option value="low">Low stock</option><option value="out">Out of stock</option>
       </select>
       <select className={input} value={group} onChange={e => setGroup(e.target.value)}>
-        <option value="">List view</option>{groups.map(f => <option key={f.key} value={f.key}>Group by {f.label}</option>)}</select>
+        <option value="">List view</option>
+        <option value="__tally_tree__">Tally Tree View (Hierarchy)</option>
+        {groups.map(f => <option key={f.key} value={f.key}>Group by {f.label}</option>)}
+      </select>
       <button className={action} disabled={!rows.length} onClick={exportRows}>Export CSV</button>
     </div>
     <div className="bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
       <strong>{rows.length} items</strong> · {totals(rows, listing)}{!listing && ' at purchase cost'} · {rows.filter(p => p.currentStock > 0 && p.currentStock <= p.minimumStock).length} low · {rows.filter(p => p.currentStock <= 0).length} out of stock
       {!listing && shortfall > 0 && <span> · Gap to target at selling price {money(shortfall)}</span>}
     </div>
-    {!rows.length ? <p className="p-6 text-center text-sm">No products found</p> : selected ? grouped(rows,selected) : <>
+    {!rows.length ? <p className="p-6 text-center text-sm">No products found</p> : group === '__tally_tree__' ? renderTallyTree(rows) : selected ? grouped(rows,selected) : <>
       {table(rows.slice((current-1)*25,current*25))}
       <div className="flex justify-between border-t p-4 text-sm">
         <button disabled={current === 1} onClick={() => setPage(current-1)}>Previous</button>

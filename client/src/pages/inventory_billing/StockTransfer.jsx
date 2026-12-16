@@ -11,6 +11,8 @@ const StockTransfer = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmTransferAction, setConfirmTransferAction] = useState(null); // { mode: 'post' | 'cancel', transfer }
+  const [confirmingTransfer, setConfirmingTransfer] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState('');
@@ -79,25 +81,24 @@ const StockTransfer = () => {
     }
   };
 
-  const postTransfer = async transfer => {
-    if (!window.confirm(`Post transfer ${transfer.transferNumber}? This will move stock now.`)) return;
+  const executeTransferConfirm = async () => {
+    if (!confirmTransferAction?.transfer) return;
+    const { mode, transfer } = confirmTransferAction;
+    setConfirmingTransfer(true);
     try {
-      await axios.post(`/stock-transfers/${transfer._id}/post`, {}, { withCredentials: true });
-      toast.success('Stock transfer posted');
-      fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to post stock transfer');
-    }
-  };
-
-  const cancelTransfer = async transfer => {
-    if (!window.confirm(`Cancel transfer ${transfer.transferNumber}?`)) return;
-    try {
-      await axios.post(`/stock-transfers/${transfer._id}/${transfer.status === 'posted' ? 'reverse' : 'cancel'}`, {}, { withCredentials: true });
-      toast.success(transfer.status === 'posted' ? 'Stock transfer reversed' : 'Stock transfer cancelled');
+      if (mode === 'post') {
+        await axios.post(`/stock-transfers/${transfer._id}/post`, {}, { withCredentials: true });
+        toast.success('Stock transfer posted');
+      } else {
+        await axios.post(`/stock-transfers/${transfer._id}/${transfer.status === 'posted' ? 'reverse' : 'cancel'}`, {}, { withCredentials: true });
+        toast.success(transfer.status === 'posted' ? 'Stock transfer reversed' : 'Stock transfer cancelled');
+      }
+      setConfirmTransferAction(null);
       fetchData();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Transfer action failed');
+    } finally {
+      setConfirmingTransfer(false);
     }
   };
 
@@ -166,10 +167,10 @@ const StockTransfer = () => {
                     <td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(transfer.status)}`}>{transfer.status}</span></td>
                     <td className="px-4 py-3 text-right space-x-2">
                       {['draft', 'pending'].includes(transfer.status) && (
-                        <button onClick={() => postTransfer(transfer)} className="text-sm font-semibold text-emerald-700 px-2 py-1">Post</button>
+                        <button onClick={() => setConfirmTransferAction({ mode: 'post', transfer })} className="text-sm font-semibold text-emerald-700 px-2 py-1 hover:bg-emerald-50 rounded">Post</button>
                       )}
                       {['draft', 'pending', 'posted'].includes(transfer.status) && (
-                        <button onClick={() => cancelTransfer(transfer)} className="text-sm font-semibold text-rose-600 px-2 py-1">
+                        <button onClick={() => setConfirmTransferAction({ mode: 'cancel', transfer })} className="text-sm font-semibold text-rose-600 px-2 py-1 hover:bg-rose-50 rounded">
                           {transfer.status === 'posted' ? 'Reverse' : 'Cancel'}
                         </button>
                       )}
@@ -254,6 +255,34 @@ const StockTransfer = () => {
                 <button type="submit" className="px-4 py-2 bg-[#10B981] text-white rounded-lg text-sm font-semibold">Create Transfer</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmTransferAction && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !confirmingTransfer && setConfirmTransferAction(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">
+              {confirmTransferAction.mode === 'post' ? 'Post Stock Transfer?' : confirmTransferAction.transfer.status === 'posted' ? 'Reverse Stock Transfer?' : 'Cancel Stock Transfer?'}
+            </h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              {confirmTransferAction.mode === 'post'
+                ? `Post transfer ${confirmTransferAction.transfer.transferNumber}? Stock will move between warehouses.`
+                : `Are you sure you want to ${confirmTransferAction.transfer.status === 'posted' ? 'reverse' : 'cancel'} transfer ${confirmTransferAction.transfer.transferNumber}?`}
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={confirmingTransfer} onClick={() => setConfirmTransferAction(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={confirmingTransfer}
+                onClick={executeTransferConfirm}
+                className={`flex-1 py-2.5 text-sm font-semibold text-white rounded-xl ${confirmTransferAction.mode === 'post' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} disabled:opacity-60`}
+              >
+                {confirmingTransfer ? 'Processing...' : confirmTransferAction.mode === 'post' ? 'Post Transfer' : 'Confirm'}
+              </button>
+            </div>
           </div>
         </div>
       )}

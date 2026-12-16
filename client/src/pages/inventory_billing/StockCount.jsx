@@ -13,6 +13,8 @@ const StockCount = () => {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmCountAction, setConfirmCountAction] = useState(null); // { mode: 'post' | 'cancel', count }
+  const [confirmingCount, setConfirmingCount] = useState(false);
   const [formData, setFormData] = useState({
     warehouse: '',
     countDate: new Date().toISOString().slice(0, 10),
@@ -84,25 +86,24 @@ const StockCount = () => {
     }
   };
 
-  const postCount = async count => {
-    if (!window.confirm(`Post count ${count.countNumber}? Warehouse quantities will be replaced by counted quantities.`)) return;
+  const executeCountConfirm = async () => {
+    if (!confirmCountAction?.count) return;
+    const { mode, count } = confirmCountAction;
+    setConfirmingCount(true);
     try {
-      await axios.post(`/stock-counts/${count._id}/post`, {}, { withCredentials: true });
-      toast.success('Stock count posted');
+      if (mode === 'post') {
+        await axios.post(`/stock-counts/${count._id}/post`, {}, { withCredentials: true });
+        toast.success('Stock count posted');
+      } else {
+        await axios.post(`/stock-counts/${count._id}/cancel`, {}, { withCredentials: true });
+        toast.success('Stock count cancelled');
+      }
+      setConfirmCountAction(null);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to post stock count');
-    }
-  };
-
-  const cancelCount = async count => {
-    if (!window.confirm(`Cancel count ${count.countNumber}?`)) return;
-    try {
-      await axios.post(`/stock-counts/${count._id}/cancel`, {}, { withCredentials: true });
-      toast.success('Stock count cancelled');
-      fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to cancel stock count');
+      toast.error(error.response?.data?.message || `Failed to ${mode} stock count`);
+    } finally {
+      setConfirmingCount(false);
     }
   };
 
@@ -184,10 +185,10 @@ const StockCount = () => {
                       <td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(count.status)}`}>{count.status.replace('_', ' ')}</span></td>
                       <td className="px-4 py-3 text-right space-x-2">
                         {['draft', 'in_progress'].includes(count.status) && (
-                          <button onClick={() => postCount(count)} className="text-sm font-semibold text-emerald-700 px-2 py-1">Post</button>
+                          <button onClick={() => setConfirmCountAction({ mode: 'post', count })} className="text-sm font-semibold text-emerald-700 px-2 py-1 hover:bg-emerald-50 rounded">Post</button>
                         )}
                         {!['posted', 'cancelled'].includes(count.status) && (
-                          <button onClick={() => cancelCount(count)} className="text-sm font-semibold text-rose-600 px-2 py-1">Cancel</button>
+                          <button onClick={() => setConfirmCountAction({ mode: 'cancel', count })} className="text-sm font-semibold text-rose-600 px-2 py-1 hover:bg-rose-50 rounded">Cancel</button>
                         )}
                       </td>
                     </tr>
@@ -273,6 +274,34 @@ const StockCount = () => {
                 <button type="submit" className="px-4 py-2 bg-[#10B981] text-white rounded-lg text-sm font-semibold">Create Count</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmCountAction && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !confirmingCount && setConfirmCountAction(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">
+              {confirmCountAction.mode === 'post' ? 'Post Stock Count?' : 'Cancel Stock Count?'}
+            </h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              {confirmCountAction.mode === 'post'
+                ? `Post count ${confirmCountAction.count.countNumber}? Warehouse quantities will be updated.`
+                : `Are you sure you want to cancel count ${confirmCountAction.count.countNumber}?`}
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={confirmingCount} onClick={() => setConfirmCountAction(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={confirmingCount}
+                onClick={executeCountConfirm}
+                className={`flex-1 py-2.5 text-sm font-semibold text-white rounded-xl ${confirmCountAction.mode === 'post' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} disabled:opacity-60`}
+              >
+                {confirmingCount ? 'Processing...' : confirmCountAction.mode === 'post' ? 'Post Count' : 'Cancel Count'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -44,7 +44,7 @@ const definitions = {
 const builtins = Object.entries(definitions).flatMap(([section, fields]) =>
   fields.map(([key, label, type = 'text', initial = '']) => ({
     key, label, type, section, initial: type === 'checkbox' ? false : initial, visible: true, required: key === 'name',
-    advanced: ['alias','manufacturer','partNumber','countryOfOrigin','shelfLifeDays'].includes(key) || section === 'shipping',
+    advanced: ['modelNumber','alias','manufacturer','partNumber','countryOfOrigin','goal','safetyStock','dailyUsage','shelfLifeDays'].includes(key) || section === 'shipping',
     searchable: ['modelNumber','partNumber','alias','manufacturer','supplierSku','rackBin','preferredSupplier'].includes(key),
     summary: ['sku','unit','currentStock','category','purchasePrice','sellingPrice','status'].includes(key),
     options: key === 'status' ? ['active', 'inactive'] : []
@@ -209,6 +209,14 @@ function prepare(body, config, existing = {}) {
     else if (['number','currency','percentage','decimal'].includes(f.type)) {
       data[f.key] = blank(value) && blank(builtins.find(b => b.key === f.key)?.initial) ? null : Number(value);
     } else data[f.key] = value;
+  }
+  if (Array.isArray(body.customFields?._extra)) {
+    custom._extra = body.customFields._extra
+      .filter(item => item && typeof item === 'object' && !blank(item.label))
+      .map(item => ({
+        label: String(item.label).trim(),
+        value: blank(item.value) ? '' : String(item.value).trim(),
+      }));
   }
   data.uniqueStockValues = config.fields.filter(f => f.unique && !blank(custom[f.key]))
     .map(f => f.key + ':' + String(custom[f.key]).trim().toLowerCase());

@@ -24,6 +24,8 @@ const BatchManagement = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
+  const [adjustModal, setAdjustModal] = useState(null); // { batch, quantity }
+  const [adjusting, setAdjusting] = useState(false);
   const [formData, setFormData] = useState(emptyForm);
 
   const fetchData = async () => {
@@ -70,17 +72,21 @@ const BatchManagement = () => {
     }
   };
 
-  const adjustBatch = async batch => {
-    const value = window.prompt(`Enter final quantity for batch ${batch.batchNumber}`, String(batch.quantity));
-    if (value === null) return;
-    const quantity = Number(value);
+  const handleAdjustSubmit = async (e) => {
+    e.preventDefault();
+    if (!adjustModal?.batch) return;
+    const quantity = Number(adjustModal.quantity);
     if (!Number.isInteger(quantity) || quantity < 0) return toast.error('Quantity must be a whole number');
+    setAdjusting(true);
     try {
-      await axios.put(`/batches/${batch._id}/adjust`, { quantity }, { withCredentials: true });
+      await axios.put(`/batches/${adjustModal.batch._id}/adjust`, { quantity }, { withCredentials: true });
       toast.success('Batch quantity updated');
+      setAdjustModal(null);
       fetchData();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to adjust batch');
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -175,7 +181,7 @@ const BatchManagement = () => {
                       <td className="px-4 py-3 text-sm font-bold text-slate-800">{batch.quantity} {batch.product?.unit || 'pcs'}</td>
                       <td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${expiry.className}`}>{expiry.label}</span></td>
                       <td className="px-4 py-3 text-right">
-                        <button onClick={() => adjustBatch(batch)} className="text-sm font-semibold text-blue-600 px-2 py-1">Adjust</button>
+                        <button onClick={() => setAdjustModal({ batch, quantity: String(batch.quantity ?? 0) })} className="text-sm font-semibold text-blue-600 px-2 py-1 hover:bg-blue-50 rounded">Adjust</button>
                       </td>
                     </tr>
                   );
@@ -246,6 +252,36 @@ const BatchManagement = () => {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {adjustModal && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !adjusting && setAdjustModal(null)}>
+          <form onSubmit={handleAdjustSubmit} onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Adjust Batch Quantity</h3>
+            <p className="text-xs text-slate-500">Batch: <span className="font-mono font-semibold text-slate-700">{adjustModal.batch.batchNumber}</span></p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Final Quantity *</label>
+              <input
+                autoFocus
+                type="number"
+                min="0"
+                step="1"
+                required
+                value={adjustModal.quantity}
+                onChange={(e) => setAdjustModal({ ...adjustModal, quantity: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" disabled={adjusting} onClick={() => setAdjustModal(null)} className="px-4 py-2 text-xs font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={adjusting} className="px-4 py-2 text-xs font-semibold text-white bg-[#10B981] hover:bg-[#059669] rounded-xl disabled:opacity-60">
+                {adjusting ? 'Updating...' : 'Update Quantity'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
