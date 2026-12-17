@@ -9,6 +9,8 @@ const CategoryManagement = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [formData, setFormData] = useState({ name: '', description: '', status: 'active' });
   const [editId, setEditId] = useState(null);
 
@@ -47,15 +49,18 @@ const CategoryManagement = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this category?')) {
-      try {
-        await axios.delete(`/categories/${id}`, { withCredentials: true });
-        toast.success('Category deleted');
-        fetchCategories();
-      } catch (err) {
-        toast.error('Failed to delete category');
-      }
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget?._id) return;
+    setDeleting(true);
+    try {
+      await axios.delete(`/categories/${deleteTarget._id}`, { withCredentials: true });
+      toast.success('Category deleted');
+      setDeleteTarget(null);
+      fetchCategories();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete category');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -116,7 +121,7 @@ const CategoryManagement = () => {
                     </td>
                     <td className="px-4 py-3.5 text-right space-x-2">
                       <button onClick={() => { setEditId(cat._id); setFormData(cat); setIsModalOpen(true); }} className="text-sm font-semibold text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors">Edit</button>
-                      <button onClick={() => handleDelete(cat._id)} className="text-sm font-semibold text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50 transition-colors">Delete</button>
+                      <button onClick={() => setDeleteTarget(cat)} className="text-sm font-semibold text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50 transition-colors">Delete</button>
                     </td>
                   </tr>
                 ))}
@@ -167,6 +172,25 @@ const CategoryManagement = () => {
                 <button type="submit" className="px-4 py-2 bg-[#10B981] hover:bg-[#059669] text-white rounded-lg text-sm font-semibold shadow-sm transition-colors">{editId ? 'Update Category' : 'Create Category'}</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !deleting && setDeleteTarget(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">Delete Category?</h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              Are you sure you want to delete <span className="font-semibold text-slate-800">"{deleteTarget.name}"</span>?
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={deleting} onClick={() => setDeleteTarget(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="button" disabled={deleting} onClick={handleConfirmDelete} className="flex-1 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl disabled:opacity-60">
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       )}

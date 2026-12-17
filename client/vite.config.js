@@ -68,6 +68,9 @@ export default defineConfig({
   
   // Development server configuration
   server: {
+    headers: {
+      'Cache-Control': 'no-store',
+    },
     proxy: {
       // Proxy all /api/* requests to the backend in development
       '/api': {

@@ -12,7 +12,7 @@ const primary = 'rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-
 const uid = () => crypto.randomUUID();
 const custom = f => f.key.startsWith('cf_');
 
-function ancestry(config, id) {
+export function ancestry(config, id) {
   const path = [];
   while (id && id !== 'Primary') {
     const node = config.masters.find(m => m.id === id);
@@ -68,6 +68,22 @@ export function display(config, categories, field, row) {
   return Array.isArray(value) ? value.join(', ') : String(value ?? '');
 }
 
+function generateEan13Barcode(seed = '') {
+  const digitsFromSeed = String(seed || '')
+    .toUpperCase()
+    .split('')
+    .map((ch) => (ch.charCodeAt(0) % 10))
+    .join('');
+  const rand = String(Math.floor(100000000 + Math.random() * 900000000));
+  const body12 = (`890${digitsFromSeed}${rand}`).replace(/\D/g, '').slice(0, 12).padEnd(12, '0');
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) {
+    sum += Number(body12[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  const checkDigit = (10 - (sum % 10)) % 10;
+  return `${body12}${checkDigit}`;
+}
+
 function Control({ field, config, categories, value, change, quick, products = [] }) {
   const { type, key, required } = field;
   if (type === 'unit') return <UnitPicker config={config} products={products} field={field} value={value} change={change}
@@ -101,6 +117,16 @@ function Control({ field, config, categories, value, change, quick, products = [
         step={type === 'number' ? 1 : 'any'} list={lookup ? 'choices-' + key : undefined}
         placeholder={['sku','barcode'].includes(key) ? 'Auto' : undefined} />
       {lookup && <datalist id={'choices-' + key}>{[...choices].map(v => <option key={v} value={v} />)}</datalist>}
+      {key === 'barcode' && (
+        <button
+          type="button"
+          className={action}
+          title="Generate EAN-13 Barcode"
+          onClick={() => change(generateEan13Barcode(value || ''))}
+        >
+          Generate
+        </button>
+      )}
     </>}
     {quick && (lookup || ['group','category'].includes(type)) &&
       <button type="button" className={action} title={'Add ' + type} onClick={() => quick(type, change)}>+</button>}
@@ -157,7 +183,7 @@ export function StockFields({ config, categories, products, row, setRow, quick, 
       })}
     </div>;
   }
-  return <div className="divide-y divide-slate-200">
+  return <div className="space-y-4">
     {Object.entries(config.sections || { specs: 'Product details' }).map(([id, title]) => {
       const items = fields.filter(f => (f.section || 'specs') === id);
       if (!items.length) return null;
@@ -167,7 +193,7 @@ export function StockFields({ config, categories, products, row, setRow, quick, 
       const heading = <span className="inline-flex shrink-0 items-center gap-2 text-sm font-bold text-slate-800">
         <Icon size={16} className="text-emerald-600" />{title}
       </span>;
-      return <section key={id} data-stock-section={id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+      return <section key={id} data-stock-section={id} className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 md:p-6 space-y-4">
         {!!main.length && <>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600">
             {heading}{insight(items)}

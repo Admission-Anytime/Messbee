@@ -21,6 +21,8 @@ const PurchaseWorkflow = () => {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [grnItems, setGrnItems] = useState([]);
   const [grnData, setGrnData] = useState({ receiptDate: new Date().toISOString().slice(0, 10), notes: '' });
+  const [confirmOrderAction, setConfirmOrderAction] = useState(null); // { mode: 'approve' | 'cancel', order }
+  const [confirmingOrder, setConfirmingOrder] = useState(false);
   const [paymentModal, setPaymentModal] = useState(false);
   const [returnModal, setReturnModal] = useState(false);
   const [paymentForm, setPaymentForm] = useState({ supplier: '', amount: 0, paymentDate: new Date().toISOString().slice(0, 10), paymentMethod: 'bank', referenceNumber: '', notes: '' });
@@ -99,25 +101,24 @@ const PurchaseWorkflow = () => {
     }
   };
 
-  const approveOrder = async order => {
-    if (!window.confirm(`Approve purchase order ${order.orderNumber}?`)) return;
+  const executeOrderConfirm = async () => {
+    if (!confirmOrderAction?.order) return;
+    const { mode, order } = confirmOrderAction;
+    setConfirmingOrder(true);
     try {
-      await axios.post(`/purchase-workflow/orders/${order._id}/approve`, {}, { withCredentials: true });
-      toast.success('Purchase order approved');
+      if (mode === 'approve') {
+        await axios.post(`/purchase-workflow/orders/${order._id}/approve`, {}, { withCredentials: true });
+        toast.success('Purchase order approved');
+      } else {
+        await axios.post(`/purchase-workflow/orders/${order._id}/cancel`, {}, { withCredentials: true });
+        toast.success('Purchase order cancelled');
+      }
+      setConfirmOrderAction(null);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to approve purchase order');
-    }
-  };
-
-  const cancelOrder = async order => {
-    if (!window.confirm(`Cancel purchase order ${order.orderNumber}?`)) return;
-    try {
-      await axios.post(`/purchase-workflow/orders/${order._id}/cancel`, {}, { withCredentials: true });
-      toast.success('Purchase order cancelled');
-      fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to cancel purchase order');
+      toast.error(error.response?.data?.message || `Failed to ${mode} purchase order`);
+    } finally {
+      setConfirmingOrder(false);
     }
   };
 
@@ -257,9 +258,9 @@ const PurchaseWorkflow = () => {
                     <td className="px-4 py-3 text-right font-semibold text-slate-900">₹{Number(order.grandTotal || 0).toLocaleString()}</td>
                     <td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(order.status)}`}>{order.status.replace('_', ' ')}</span></td>
                     <td className="px-4 py-3 text-right space-x-2">
-                      {order.status === 'draft' && <button onClick={() => approveOrder(order)} className="text-sm font-semibold text-emerald-700 px-2 py-1">Approve</button>}
-                      {['approved', 'partially_received'].includes(order.status) && <button onClick={() => openGrn(order)} className="text-sm font-semibold text-blue-600 px-2 py-1">Receive</button>}
-                      {['draft', 'approved', 'partially_received'].includes(order.status) && <button onClick={() => cancelOrder(order)} className="text-sm font-semibold text-rose-600 px-2 py-1">Cancel</button>}
+                      {order.status === 'draft' && <button onClick={() => setConfirmOrderAction({ mode: 'approve', order })} className="text-sm font-semibold text-emerald-700 px-2 py-1 hover:bg-emerald-50 rounded">Approve</button>}
+                      {['approved', 'partially_received'].includes(order.status) && <button onClick={() => openGrn(order)} className="text-sm font-semibold text-blue-600 px-2 py-1 hover:bg-blue-50 rounded">Receive</button>}
+                      {['draft', 'approved', 'partially_received'].includes(order.status) && <button onClick={() => setConfirmOrderAction({ mode: 'cancel', order })} className="text-sm font-semibold text-rose-600 px-2 py-1 hover:bg-rose-50 rounded">Cancel</button>}
                     </td>
                   </tr>
                 ))}
@@ -460,6 +461,33 @@ const PurchaseWorkflow = () => {
               <div><label className="block text-xs font-semibold text-slate-700 mb-1.5">Notes</label><textarea value={grnData.notes} onChange={event => setGrnData({...grnData, notes: event.target.value})} rows="2" className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" /></div>
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-100"><button type="button" onClick={() => setGrnModal(false)} className="px-4 py-2 text-sm font-semibold text-slate-600">Cancel</button><button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold">Post GRN</button></div>
             </form>
+          </div>
+        </div>
+      )}
+      {confirmOrderAction && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !confirmingOrder && setConfirmOrderAction(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">
+              {confirmOrderAction.mode === 'approve' ? 'Approve Purchase Order?' : 'Cancel Purchase Order?'}
+            </h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              {confirmOrderAction.mode === 'approve'
+                ? `Approve order ${confirmOrderAction.order.orderNumber} for receiving?`
+                : `Are you sure you want to cancel order ${confirmOrderAction.order.orderNumber}?`}
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={confirmingOrder} onClick={() => setConfirmOrderAction(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={confirmingOrder}
+                onClick={executeOrderConfirm}
+                className={`flex-1 py-2.5 text-sm font-semibold text-white rounded-xl ${confirmOrderAction.mode === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} disabled:opacity-60`}
+              >
+                {confirmingOrder ? 'Processing...' : confirmOrderAction.mode === 'approve' ? 'Approve' : 'Cancel Order'}
+              </button>
+            </div>
           </div>
         </div>
       )}
