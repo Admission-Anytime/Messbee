@@ -33,8 +33,9 @@ export const generateInvoicePDF = (invoiceData) => {
 
   const business = invoiceData?.business || {};
   const companyName = business.companyName || 'MessBee Business';
-  const companyGstin = business.gstin ? `GSTIN: ${business.gstin}` : '';
-  const companyAddress = business.address || '';
+  const rawGstin = business.gstin || business.gstNumber || '';
+  const companyGstin = rawGstin ? `GSTIN: ${rawGstin}` : '';
+  const companyAddress = [business.address, business.city, business.state, business.pincode].filter(Boolean).join(', ');
   const companyPhone = business.phone || '';
 
   // --- Top Accent Bar & Header ---
@@ -82,7 +83,8 @@ export const generateInvoicePDF = (invoiceData) => {
   doc.setTextColor(71, 85, 105);
   let leftY = 68;
   if (entity.mobile) { doc.text(`Ph: ${entity.mobile}`, 18, leftY); leftY += 4.5; }
-  if (entity.gstin) { doc.text(`GSTIN: ${entity.gstin}`, 18, leftY); leftY += 4.5; }
+  const entityGstin = entity.gstin || entity.gstNumber;
+  if (entityGstin) { doc.text(`GSTIN: ${entityGstin}`, 18, leftY); leftY += 4.5; }
   if (entity.address) { doc.text(String(entity.address).slice(0, 55), 18, leftY); }
 
   // Right side Invoice Meta

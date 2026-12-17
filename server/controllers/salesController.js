@@ -72,8 +72,14 @@ exports.createSale = async (req, res) => {
     req.body.paymentStatus = req.body.balanceAmount === 0 ? 'paid' : (paidAmount > 0 ? 'partially_paid' : 'unpaid');
 
     if (!req.body.invoiceNumber) {
-      const count = await Sales.countDocuments({ tenantId });
-      req.body.invoiceNumber = `INV-${new Date().getFullYear()}-${(count + 1).toString().padStart(4, '0')}`;
+      const year = new Date().getFullYear();
+      let seq = (await Sales.countDocuments({ tenantId })) + 1;
+      let candidate = `INV-${year}-${seq.toString().padStart(4, '0')}`;
+      while (await Sales.exists({ tenantId, invoiceNumber: candidate }).session(session)) {
+        seq += 1;
+        candidate = `INV-${year}-${seq.toString().padStart(4, '0')}`;
+      }
+      req.body.invoiceNumber = candidate;
     }
 
     const warehouse = await resolveWarehouse(tenantId, req.body.warehouse, session);
