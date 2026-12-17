@@ -19,6 +19,8 @@ const SalesWorkflow = () => {
   const [orderModal, setOrderModal] = useState(false);
   const [deliveryModal, setDeliveryModal] = useState(false);
   const [returnModal, setReturnModal] = useState(false);
+  const [confirmOrderAction, setConfirmOrderAction] = useState(null); // { mode: 'approve' | 'cancel', order }
+  const [confirmingOrder, setConfirmingOrder] = useState(false);
   const [receiptModal, setReceiptModal] = useState(false);
   const [receiptForm, setReceiptForm] = useState({ customer: '', amount: 0, receiptDate: new Date().toISOString().slice(0, 10), paymentMethod: 'cash', referenceNumber: '', notes: '' });
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -90,25 +92,24 @@ const SalesWorkflow = () => {
     }
   };
 
-  const approveOrder = async order => {
-    if (!window.confirm(`Approve sales order ${order.orderNumber}?`)) return;
+  const executeOrderConfirm = async () => {
+    if (!confirmOrderAction?.order) return;
+    const { mode, order } = confirmOrderAction;
+    setConfirmingOrder(true);
     try {
-      await axios.post(`/sales-workflow/orders/${order._id}/approve`, {}, { withCredentials: true });
-      toast.success('Sales order approved');
+      if (mode === 'approve') {
+        await axios.post(`/sales-workflow/orders/${order._id}/approve`, {}, { withCredentials: true });
+        toast.success('Sales order approved');
+      } else {
+        await axios.post(`/sales-workflow/orders/${order._id}/cancel`, {}, { withCredentials: true });
+        toast.success('Sales order cancelled');
+      }
+      setConfirmOrderAction(null);
       fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to approve sales order');
-    }
-  };
-
-  const cancelOrder = async order => {
-    if (!window.confirm(`Cancel sales order ${order.orderNumber}?`)) return;
-    try {
-      await axios.post(`/sales-workflow/orders/${order._id}/cancel`, {}, { withCredentials: true });
-      toast.success('Sales order cancelled');
-      fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to cancel sales order');
+      toast.error(error.response?.data?.message || `Failed to ${mode} sales order`);
+    } finally {
+      setConfirmingOrder(false);
     }
   };
 
@@ -204,7 +205,7 @@ const SalesWorkflow = () => {
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto"><table className="w-full text-left border-collapse"><thead><tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-600"><th className="px-4 py-3">Order</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Warehouse</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">
             {orders.map(order => (
-              <tr key={order._id} className="hover:bg-slate-50"><td className="px-4 py-3"><p className="font-semibold text-sm text-slate-800 font-mono">{order.orderNumber}</p><p className="text-xs text-slate-400">{new Date(order.orderDate).toLocaleDateString()}</p></td><td className="px-4 py-3 text-sm text-slate-700">{order.customer?.customerName}</td><td className="px-4 py-3 text-sm text-slate-700">{order.warehouse?.name}</td><td className="px-4 py-3 text-right font-semibold text-slate-900">₹{Number(order.grandTotal || 0).toLocaleString()}</td><td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(order.status)}`}>{order.status.replace('_', ' ')}</span></td><td className="px-4 py-3 text-right space-x-2">{order.status === 'draft' && <button onClick={() => approveOrder(order)} className="text-sm font-semibold text-emerald-700 px-2 py-1">Approve</button>}{['approved', 'partially_delivered'].includes(order.status) && <button onClick={() => openDelivery(order)} className="text-sm font-semibold text-blue-600 px-2 py-1">Deliver</button>}{['draft', 'approved', 'partially_delivered'].includes(order.status) && <button onClick={() => cancelOrder(order)} className="text-sm font-semibold text-rose-600 px-2 py-1">Cancel</button>}</td></tr>
+              <tr key={order._id} className="hover:bg-slate-50"><td className="px-4 py-3"><p className="font-semibold text-sm text-slate-800 font-mono">{order.orderNumber}</p><p className="text-xs text-slate-400">{new Date(order.orderDate).toLocaleDateString()}</p></td><td className="px-4 py-3 text-sm text-slate-700">{order.customer?.customerName}</td><td className="px-4 py-3 text-sm text-slate-700">{order.warehouse?.name}</td><td className="px-4 py-3 text-right font-semibold text-slate-900">₹{Number(order.grandTotal || 0).toLocaleString()}</td><td className="px-4 py-3"><span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusClass(order.status)}`}>{order.status.replace('_', ' ')}</span></td><td className="px-4 py-3 text-right space-x-2">{order.status === 'draft' && <button onClick={() => setConfirmOrderAction({ mode: 'approve', order })} className="text-sm font-semibold text-emerald-700 px-2 py-1 hover:bg-emerald-50 rounded">Approve</button>}{['approved', 'partially_delivered'].includes(order.status) && <button onClick={() => openDelivery(order)} className="text-sm font-semibold text-blue-600 px-2 py-1 hover:bg-blue-50 rounded">Deliver</button>}{['draft', 'approved', 'partially_delivered'].includes(order.status) && <button onClick={() => setConfirmOrderAction({ mode: 'cancel', order })} className="text-sm font-semibold text-rose-600 px-2 py-1 hover:bg-rose-50 rounded">Cancel</button>}</td></tr>
             ))}
             {!orders.length && <tr><td colSpan="6" className="p-8 text-center text-sm text-slate-400">No sales orders found</td></tr>}
           </tbody></table></div>
@@ -313,6 +314,33 @@ const SalesWorkflow = () => {
         </div>
       )}
 
+      {confirmOrderAction && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !confirmingOrder && setConfirmOrderAction(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">
+              {confirmOrderAction.mode === 'approve' ? 'Approve Sales Order?' : 'Cancel Sales Order?'}
+            </h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              {confirmOrderAction.mode === 'approve'
+                ? `Approve order ${confirmOrderAction.order.orderNumber} for delivery?`
+                : `Are you sure you want to cancel order ${confirmOrderAction.order.orderNumber}?`}
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={confirmingOrder} onClick={() => setConfirmOrderAction(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={confirmingOrder}
+                onClick={executeOrderConfirm}
+                className={`flex-1 py-2.5 text-sm font-semibold text-white rounded-xl ${confirmOrderAction.mode === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} disabled:opacity-60`}
+              >
+                {confirmingOrder ? 'Processing...' : confirmOrderAction.mode === 'approve' ? 'Approve' : 'Cancel Order'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

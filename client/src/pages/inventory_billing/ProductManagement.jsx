@@ -6,7 +6,7 @@ import axios from '../../context/axios';
 import { toast } from 'react-toastify';
 import StockSummary from './StockSummary';
 import { uploadProductPhoto } from './ProductPhoto';
-import { action, applies, Customize, defaults, refreshDefaults, StockFields } from './StockFields';
+import { action, ancestry, applies, Customize, defaults, refreshDefaults, StockFields } from './StockFields';
 
 const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss }) => {
   const location = useWarehouse();
@@ -26,6 +26,9 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
   const editor = useRef(null);
   const [newItem, setNewItem] = useState(0);
   const [loadError, setLoadError] = useState(false);
+  const [manualBarcode, setManualBarcode] = useState(false);
+  const [quickModal, setQuickModal] = useState(null);
+  const [quickSaving, setQuickSaving] = useState(false);
   const variantField = config?.fields.find(f => f.key === 'variants');
   const Summary = CatalogView || StockSummary;
 
@@ -57,6 +60,7 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
 
   function edit(product) {
     setEditId(product._id);
+    setManualBarcode(Boolean(product.barcode));
     setFormData({ ...product, category: categoryId(categories, product.category), stockGroup: product.stockGroup || 'Primary' });
     setIsModalOpen(true);
   }
@@ -77,26 +81,44 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
     }
   }
 
-  async function quick(kind, change, typed) {
-    const name = (typed ?? window.prompt('New ' + kind + ' name'))?.trim();
+  async function saveQuickMaster(kind, rawName, parentGroup, change) {
+    const name = String(rawName || '').trim();
     if (!name) return;
     if (kind === 'unit') {
       const unit = [...config.masters.filter(m => m.kind === 'unit'), ...(config.unitCatalog || [])]
         .find(m => m.name.toLowerCase() === name.toLowerCase());
-      if (unit?.disabled) return toast.warning('Enable this unit in Customize fields first');
-      if (unit) return change(unit.name);
+      if (unit?.disabled) { toast.warning('Enable this unit in Customize fields first'); return false; }
+      if (unit) { change(unit.name); return true; }
     }
     if (kind === 'category') {
       try {
         const { data } = await axios.post('/categories', { name });
         setCategories(list => [...list, data.data]);
         change(data.data._id);
-      } catch (err) { toast.error(err.response?.data?.message || 'Could not create category'); }
-      return;
+        toast.success(`Category "${name}" added`);
+        return true;
+      } catch (err) { toast.error(err.response?.data?.message || 'Could not create category'); return false; }
     }
     const item = { kind, name, id: crypto.randomUUID() };
-    if (kind === 'group' && formData.stockGroup !== 'Primary') item.parent = formData.stockGroup;
-    if (await saveSettings({ ...config, masters:[...config.masters,item] })) change(kind === 'group' ? item.id : name);
+    if (kind === 'group' && parentGroup && parentGroup !== 'Primary') item.parent = parentGroup;
+    if (await saveSettings({ ...config, masters: [...config.masters, item] })) {
+      change(kind === 'group' ? item.id : name);
+      return true;
+    }
+    return false;
+  }
+
+  async function quick(kind, change, typed) {
+    if (typed !== undefined) {
+      await saveQuickMaster(kind, typed, formData.stockGroup || 'Primary', change);
+      return;
+    }
+    setQuickModal({
+      kind,
+      name: '',
+      parent: kind === 'group' ? (formData.stockGroup || 'Primary') : '',
+      change,
+    });
   }
 
   const handleSubmit = async (e) => {
@@ -175,8 +197,35 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
     }
   };
 
+  // Auto-generate EAN-13 barcode when user fills product details (for new products unless manually edited)
+  useEffect(() => {
+    if (!isModalOpen || editId || manualBarcode) return;
+    const hasName = String(formData.name || '').trim().length >= 2;
+    if (hasName && !formData.barcode) {
+      const seed = `${formData.name || ''}${formData.sku || ''}`;
+      const digits = seed.toUpperCase().split('').map((c) => c.charCodeAt(0) % 10).join('');
+      const rand = String(Math.floor(100000000 + Math.random() * 900000000));
+      const body12 = (`890${digits}${rand}`).replace(/\D/g, '').slice(0, 12).padEnd(12, '0');
+      let sum = 0;
+      for (let i = 0; i < 12; i += 1) sum += Number(body12[i]) * (i % 2 === 0 ? 1 : 3);
+      const checkDigit = (10 - (sum % 10)) % 10;
+      setFormData((prev) => (prev.barcode ? prev : { ...prev, barcode: `${body12}${checkDigit}` }));
+    }
+  }, [isModalOpen, editId, manualBarcode, formData.name, formData.sku, formData.barcode]);
+
+  function handleFormRowChange(nextRow) {
+    if (typeof nextRow === 'function') {
+      setFormData(nextRow);
+      return;
+    }
+    if (nextRow?.barcode !== formData.barcode && nextRow?.barcode) {
+      setManualBarcode(true);
+    }
+    setFormData(nextRow);
+  }
   function closeEditor() {
     setPhotoFile(null);
+    setManualBarcode(false);
     if (initialItem) onDismiss();
     else setIsModalOpen(false);
   }
@@ -191,6 +240,15 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
   }
   const visibleSections = isModalOpen ? Object.entries(config.sections || {}).filter(([id]) =>
     config.fields.some(f => f.section === id && f.type !== 'variants' && f.visible && applies(config, f, formData))) : [];
+
+  const purchaseVal = Number(formData.purchasePrice || 0);
+  const sellingVal = Number(formData.sellingPrice || 0);
+  const mrpVal = Number(formData.mrp || 0);
+  const marginRs = sellingVal - purchaseVal;
+  const marginPct = purchaseVal > 0 ? ((marginRs / purchaseVal) * 100).toFixed(1) : (sellingVal > 0 ? '100.0' : '0.0');
+  const selectedCategoryName = categories.find(c => c._id === formData.category)?.name || formData.category || 'Uncategorized';
+  const groupTrail = config ? ['Primary', ...ancestry(config, formData.stockGroup).map(g => g.name)] : ['Primary'];
+
   if (initialItem && !isModalOpen) return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/40">
       <div className="space-x-4 rounded-xl bg-white p-5">
@@ -202,7 +260,7 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
 
   return (
     <>
-    {!initialItem && <div className="p-4 md:p-6 bg-slate-50 min-h-screen font-['Urbanist',sans-serif]">
+    {!initialItem && !isModalOpen && <div className="p-4 md:p-6 bg-slate-50 min-h-screen font-['Urbanist',sans-serif]">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center justify-center">
@@ -242,6 +300,7 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
           <button 
             disabled={!config} onClick={() => {
               setEditId(null); 
+              setManualBarcode(false);
               setFormData(defaults(config));
               setIsModalOpen(true); 
             }}
@@ -261,113 +320,523 @@ const ProductManagement = ({ catalogView: CatalogView, initialItem, onDismiss })
       </div>}
       {customizing && <Customize selectedGroup={isModalOpen ? formData.stockGroup : undefined} config={config} categories={categories} save={saveSettings} close={() => setCustomizing(false)} />}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-[65] p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="product-title" className="flex w-full max-w-5xl max-h-[94dvh] flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl">
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 sm:gap-3 sm:px-6">
-              <h2 id="product-title" className="mr-auto text-base font-bold text-slate-800 sm:text-lg">{editId ? 'Edit Product' : 'Add Product'}</h2>
-              {visibleSections.length > 1 && <select aria-label="Jump to section" className={action + ' order-last w-full sm:order-none sm:max-w-44'}
-                value="" onChange={e => jumpTo(e.target.value)} disabled={saving}>
-                <option value="">Jump to…</option>
-                {visibleSections.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-                {variantField?.visible && <option value="variants">{variantField.label}</option>}
-              </select>}
-              <button className={action} disabled={saving} onClick={() => setCustomizing(true)}>Customize fields</button>
-              <button disabled={saving} aria-label="Close product editor" onClick={closeEditor} className="text-slate-400 hover:text-slate-600 text-lg font-bold">&times;</button>
-            </div>
-            <form onSubmit={handleSubmit} className="flex min-h-0 flex-col" onInvalid={event => { const panel = event.target.closest('details'); if (panel) panel.open = true; }}>
-              <fieldset key={newItem} ref={editor} disabled={saving} className="min-h-0 min-w-0 space-y-5 overflow-y-auto p-4 sm:px-6">
-              <StockFields warehousePicker={!editId && Number(formData.currentStock) > 0 && <WarehousePicker state={location} label="Opening stock warehouse" />}
-                photoFile={photoFile} setPhotoFile={setPhotoFile} saving={saving} config={config} categories={categories} products={products} quick={quick} row={formData} setRow={setFormData} edit={!!editId} />
-              {variantField?.visible && (
-              <div data-stock-section="variants" className="border border-slate-200 rounded-xl p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800">{variantField.label}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Size, color, model or other sellable variants</p>
-                  </div>
+        <div className={`${initialItem ? 'fixed inset-0 z-[65] overflow-y-auto bg-slate-50' : 'min-h-screen bg-slate-50'} font-['Urbanist',sans-serif]`}>
+          <form onSubmit={handleSubmit} onInvalid={event => { const panel = event.target.closest('details'); if (panel) panel.open = true; }}>
+            {/* Sticky Industry-Standard Top Header Bar */}
+            <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm px-4 py-3.5 md:px-6 shadow-xs">
+              <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setFormData({
-                      ...formData,
-                      variants: [
-                        ...(formData.variants || []),
-                        { name: '', sku: '', barcode: '', purchasePrice: formData.purchasePrice || 0, sellingPrice: formData.sellingPrice || 0, currentStock: 0, status: 'active', attributes: {} }
-                      ]
-                    })}
-                    className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg"
+                    disabled={saving}
+                    onClick={closeEditor}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
                   >
-                    + Add Variant
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+                    Back
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
+                      <span>{CatalogView ? 'WhatsApp Catalog' : 'Inventory Master'}</span>
+                      <span>/</span>
+                      <span className="text-emerald-600 font-semibold">{editId ? 'Edit Product' : 'New Product'}</span>
+                    </div>
+                    <h2 id="product-title" className="text-lg md:text-xl font-bold text-slate-900 truncate">
+                      {editId ? (formData.name || 'Edit Product') : 'Add New Product'}
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" className={action} disabled={saving} onClick={() => setCustomizing(true)}>
+                    Customize fields
+                  </button>
+                  <button type="button" disabled={saving} onClick={closeEditor} className="px-3.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
+                    Cancel
+                  </button>
+                  {!editId && !initialItem && (
+                    <button type="submit" disabled={saving} value="next" className={action}>
+                      Save &amp; New
+                    </button>
+                  )}
+                  <button type="submit" disabled={saving} className="px-4 py-2 bg-[#10B981] hover:bg-[#059669] text-white rounded-lg text-sm font-semibold shadow-sm transition-colors">
+                    {saving ? (photoFile ? 'Uploading…' : 'Saving…') : editId ? 'Update Product' : 'Save Product'}
                   </button>
                 </div>
-                {(formData.variants || []).length === 0 ? (
-                  <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg p-4 text-center">No variants configured</p>
-                ) : (
-                  <div className="space-y-3">
-                    {formData.variants.map((variant, index) => (
-                      <div key={index} className="grid grid-cols-1 sm:grid-cols-6 gap-2 p-3 bg-slate-50 rounded-lg">
-                        <input
-                          value={variant.name || ''}
-                          onChange={event => {
-                            const variants = [...formData.variants];
-                            variants[index] = {...variant, name: event.target.value};
-                            setFormData({...formData, variants});
-                          }}
-                          placeholder="Variant name"
-                          className="sm:col-span-2 px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                        />
-                        <input
-                          value={variant.sku || ''}
-                          onChange={event => {
-                            const variants = [...formData.variants];
-                            variants[index] = {...variant, sku: event.target.value};
-                            setFormData({...formData, variants});
-                          }}
-                          placeholder="Variant SKU"
-                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                        />
-                        <input
-                          type="number"
-                          value={variant.sellingPrice ?? 0}
-                          onChange={event => {
-                            const variants = [...formData.variants];
-                            variants[index] = {...variant, sellingPrice: Number(event.target.value)};
-                            setFormData({...formData, variants});
-                          }}
-                          placeholder="Sell ₹"
-                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                        />
-                        <input
-                          type="number"
-                          value={variant.currentStock ?? 0}
-                          onChange={event => {
-                            const variants = [...formData.variants];
-                            variants[index] = {...variant, currentStock: Number(event.target.value)};
-                            setFormData({...formData, variants});
-                          }}
-                          placeholder="Stock"
-                          className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                        />
+              </div>
+
+              {/* Section Quick-Jump Pills */}
+              {(visibleSections.length > 1 || variantField?.visible) && (
+                <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto pt-3 mt-3 border-t border-slate-100">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">Sections:</span>
+                  {visibleSections.map(([id, title]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => jumpTo(id)}
+                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 rounded-full transition-colors shrink-0"
+                    >
+                      {title}
+                    </button>
+                  ))}
+                  {variantField?.visible && (
+                    <button
+                      type="button"
+                      onClick={() => jumpTo('variants')}
+                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 rounded-full transition-colors shrink-0"
+                    >
+                      {variantField.label}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => jumpTo('custom-extra')}
+                    className="px-3 py-1 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 rounded-full transition-colors shrink-0"
+                  >
+                    Custom fields
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Full-Page 2-Column Workspace */}
+            <div className="max-w-7xl mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Main Form Sections (Left 8 cols) */}
+              <fieldset key={newItem} ref={editor} disabled={saving} className="lg:col-span-8 min-w-0 space-y-4">
+                <StockFields
+                  warehousePicker={!editId && Number(formData.currentStock) > 0 && <WarehousePicker state={location} label="Opening stock warehouse" />}
+                  photoFile={photoFile}
+                  setPhotoFile={setPhotoFile}
+                  saving={saving}
+                  config={config}
+                  categories={categories}
+                  products={products}
+                  quick={quick}
+                  row={formData}
+                  setRow={handleFormRowChange}
+                  edit={!!editId}
+                />
+
+                {variantField?.visible && (
+                  <div data-stock-section="variants" className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 md:p-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-800">{variantField.label}</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">Size, color, model or other sellable variants</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({
+                          ...formData,
+                          variants: [
+                            ...(formData.variants || []),
+                            { name: '', sku: '', barcode: '', purchasePrice: formData.purchasePrice || 0, sellingPrice: formData.sellingPrice || 0, currentStock: 0, status: 'active', attributes: {} }
+                          ]
+                        })}
+                        className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-lg transition-colors"
+                      >
+                        + Add Variant
+                      </button>
+                    </div>
+                    {(formData.variants || []).length === 0 ? (
+                      <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl p-6 text-center">No variants configured</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {formData.variants.map((variant, index) => (
+                          <div key={index} className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 p-3.5 bg-slate-50 border border-slate-200/70 rounded-xl">
+                            <input
+                              value={variant.name || ''}
+                              onChange={event => {
+                                const variants = [...formData.variants];
+                                variants[index] = {...variant, name: event.target.value};
+                                setFormData({...formData, variants});
+                              }}
+                              placeholder="Variant name"
+                              className="sm:col-span-2 px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                            />
+                            <input
+                              value={variant.sku || ''}
+                              onChange={event => {
+                                const variants = [...formData.variants];
+                                variants[index] = {...variant, sku: event.target.value};
+                                setFormData({...formData, variants});
+                              }}
+                              placeholder="Variant SKU"
+                              className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                            />
+                            <input
+                              type="number"
+                              value={variant.sellingPrice ?? 0}
+                              onChange={event => {
+                                const variants = [...formData.variants];
+                                variants[index] = {...variant, sellingPrice: Number(event.target.value)};
+                                setFormData({...formData, variants});
+                              }}
+                              placeholder="Sell ₹"
+                              className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                            />
+                            <input
+                              type="number"
+                              value={variant.currentStock ?? 0}
+                              onChange={event => {
+                                const variants = [...formData.variants];
+                                variants[index] = {...variant, currentStock: Number(event.target.value)};
+                                setFormData({...formData, variants});
+                              }}
+                              placeholder="Stock"
+                              className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setFormData({...formData, variants: formData.variants.filter((_, variantIndex) => variantIndex !== index)})}
+                              className="text-xs font-semibold text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Inline Per-Product Custom Fields */}
+                <div data-stock-section="custom-extra" className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 md:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-800">Custom Fields</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">Add any extra field for this product (e.g. Color, Fabric, Size, Dealer Code)</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomizing(true)}
+                        className="text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors"
+                      >
+                        Global Fields
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const existingExtra = Array.isArray(formData.customFields?._extra) ? formData.customFields._extra : [];
+                          setFormData({
+                            ...formData,
+                            customFields: {
+                              ...(formData.customFields || {}),
+                              _extra: [...existingExtra, { label: '', value: '' }],
+                            },
+                          });
+                        }}
+                        className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-1.5 rounded-lg transition-colors"
+                      >
+                        + Add Custom Field
+                      </button>
+                    </div>
+                  </div>
+
+                  {!(formData.customFields?._extra?.length > 0) ? (
+                    <p className="text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl p-5 text-center">
+                      No custom fields added yet. Click <strong>+ Add Custom Field</strong> to add your own.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {formData.customFields._extra.map((item, idx) => (
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center bg-slate-50 border border-slate-200/70 rounded-xl p-2.5">
+                          <input
+                            type="text"
+                            value={item.label || ''}
+                            onChange={(e) => {
+                              const next = [...formData.customFields._extra];
+                              next[idx] = { ...item, label: e.target.value };
+                              setFormData({
+                                ...formData,
+                                customFields: { ...(formData.customFields || {}), _extra: next },
+                              });
+                            }}
+                            placeholder="Field name (e.g. Color)"
+                            className="sm:col-span-5 px-3 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                          />
+                          <input
+                            type="text"
+                            value={item.value || ''}
+                            onChange={(e) => {
+                              const next = [...formData.customFields._extra];
+                              next[idx] = { ...item, value: e.target.value };
+                              setFormData({
+                                ...formData,
+                                customFields: { ...(formData.customFields || {}), _extra: next },
+                              });
+                            }}
+                            placeholder="Value (e.g. Royal Blue)"
+                            className="sm:col-span-6 px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg outline-none focus:border-emerald-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = formData.customFields._extra.filter((_, i) => i !== idx);
+                              setFormData({
+                                ...formData,
+                                customFields: { ...(formData.customFields || {}), _extra: next },
+                              });
+                            }}
+                            className="sm:col-span-1 h-8 flex items-center justify-center text-xs font-bold text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors"
+                            title="Remove custom field"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </fieldset>
+
+              {/* Sticky Live Product Summary Sidebar (Right 4 cols) */}
+              <aside className="lg:col-span-4 lg:sticky lg:top-28 space-y-4">
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h3 className="text-sm font-bold text-slate-900">Live Product Summary</h3>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${formData.status === 'inactive' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                      {formData.status || 'active'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Product Name</span>
+                      <span className="font-bold text-slate-800 truncate max-w-[180px]">{formData.name || '—'}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">SKU</span>
+                      <span className="font-semibold text-slate-700">{formData.sku || 'Auto-generated'}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Category</span>
+                      <span className="font-semibold text-slate-700 truncate max-w-[180px]">{selectedCategoryName}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Stock Group</span>
+                      <span className="font-semibold text-slate-700 text-right">{groupTrail.join(' › ')}</span>
+                    </div>
+                  </div>
+
+                  {/* Tally Hierarchy Path */}
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Tally Hierarchy Path</p>
+                    <div className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-slate-700">
+                      {groupTrail.map((part, idx) => (
+                        <React.Fragment key={`${part}-${idx}`}>
+                          {idx > 0 && <span className="text-slate-400">›</span>}
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200/80">{part}</span>
+                        </React.Fragment>
+                      ))}
+                      {formData.category && (
+                        <>
+                          <span className="text-slate-400">›</span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{selectedCategoryName}</span>
+                        </>
+                      )}
+                      {formData.name && (
+                        <>
+                          <span className="text-slate-400">›</span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white">{formData.name}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <div className="bg-slate-50 rounded-xl p-3">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Purchase</p>
+                      <p className="text-sm font-bold text-slate-800 mt-0.5">₹{purchaseVal.toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className="bg-slate-50 rounded-xl p-3">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Selling</p>
+                      <p className="text-sm font-bold text-emerald-700 mt-0.5">₹{sellingVal.toLocaleString('en-IN')}</p>
+                    </div>
+                    <div className={`border rounded-xl p-3 ${marginRs < 0 && purchaseVal > 0 ? 'bg-rose-50/70 border-rose-200' : 'bg-emerald-50/70 border-emerald-100'}`}>
+                      <div className="flex items-center justify-between gap-1">
+                        <p className={`text-[10px] font-bold uppercase ${marginRs < 0 && purchaseVal > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>Est. Margin</p>
+                        {marginRs < 0 && purchaseVal > 0 && (
+                          <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-rose-100 text-rose-700 rounded">Below Cost</span>
+                        )}
+                      </div>
+                      <p className={`text-sm font-bold mt-0.5 ${marginRs >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        ₹{marginRs.toLocaleString('en-IN')} ({marginPct}%)
+                      </p>
+                    </div>
+                    <div className="bg-slate-50 rounded-xl p-3">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Opening / Stock</p>
+                      <p className="text-sm font-bold text-slate-800 mt-0.5">
+                        {Number(formData.currentStock || 0)} {formData.unit || 'pcs'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {mrpVal > 0 && (
+                    <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-100">
+                      <span className="text-slate-500">MRP</span>
+                      <span className="font-bold text-slate-700">₹{mrpVal.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+
+                  {variantField?.visible && (
+                    <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-100">
+                      <span className="text-slate-500">Variants</span>
+                      <span className="font-bold text-slate-700">{(formData.variants || []).length} configured</span>
+                    </div>
+                  )}
+
+                  {/* Live Barcode Preview */}
+                  {formData.barcode && (
+                    <div className="pt-3 border-t border-slate-100">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Barcode Preview</span>
                         <button
                           type="button"
-                          onClick={() => setFormData({...formData, variants: formData.variants.filter((_, variantIndex) => variantIndex !== index)})}
-                          className="text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(String(formData.barcode));
+                            toast.success('Barcode copied');
+                          }}
+                          className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700"
                         >
-                          Remove
+                          Copy
                         </button>
+                      </div>
+                      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col items-center">
+                        <svg viewBox="0 0 180 42" className="w-full max-w-[180px] h-10" aria-label="Barcode preview">
+                          {String(formData.barcode).split('').map((ch, idx) => {
+                            const code = ch.charCodeAt(0);
+                            const x = 6 + idx * 13;
+                            const w1 = (code % 2) + 1.5;
+                            const w2 = ((code >> 1) % 2) + 1;
+                            const w3 = ((code >> 2) % 2) + 1.5;
+                            return (
+                              <g key={idx} fill="#0f172a">
+                                <rect x={x} y={2} width={w1} height={36} />
+                                <rect x={x + w1 + 1.5} y={2} width={w2} height={36} />
+                                <rect x={x + w1 + w2 + 3.5} y={2} width={w3} height={36} />
+                              </g>
+                            );
+                          })}
+                        </svg>
+                        <span className="font-mono text-xs font-bold tracking-[0.2em] text-slate-800 mt-1">
+                          {formData.barcode}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Product Readiness Checklist */}
+                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Readiness Checklist</h4>
+                  <div className="space-y-2 text-xs">
+                    {[
+                      { label: 'Product name added', ok: Boolean(String(formData.name || '').trim()) },
+                      { label: 'Category selected', ok: Boolean(formData.category) },
+                      { label: 'Selling price set', ok: sellingVal > 0 },
+                      { label: 'Product image attached', ok: Boolean(photoFile || formData.productImage) },
+                    ].map((chk) => (
+                      <div key={chk.label} className="flex items-center gap-2">
+                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${chk.ok ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
+                          {chk.ok ? '✓' : '•'}
+                        </span>
+                        <span className={chk.ok ? 'text-slate-700 font-semibold' : 'text-slate-400'}>{chk.label}</span>
                       </div>
                     ))}
                   </div>
-                )}
+                </div>
+              </aside>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {quickModal && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-center justify-center p-4"
+          onClick={() => !quickSaving && setQuickModal(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!quickModal.name.trim() || quickSaving) return;
+              setQuickSaving(true);
+              const ok = await saveQuickMaster(quickModal.kind, quickModal.name, quickModal.parent, quickModal.change);
+              setQuickSaving(false);
+              if (ok) setQuickModal(null);
+            }}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 capitalize">
+                New {quickModal.kind === 'group' ? 'Stock Group' : quickModal.kind}
+              </h3>
+              <button
+                type="button"
+                disabled={quickSaving}
+                onClick={() => setQuickModal(null)}
+                className="w-7 h-7 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center"
+              >
+                ×
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Name *</label>
+              <input
+                autoFocus
+                required
+                value={quickModal.name}
+                onChange={(e) => setQuickModal({ ...quickModal, name: e.target.value })}
+                placeholder={quickModal.kind === 'group' ? 'e.g. AC or Split AC' : `Enter ${quickModal.kind} name`}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-200"
+              />
+            </div>
+
+            {quickModal.kind === 'group' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Under (Parent Group)</label>
+                <select
+                  value={quickModal.parent}
+                  onChange={(e) => setQuickModal({ ...quickModal, parent: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-emerald-400 bg-white"
+                >
+                  <option value="Primary">Primary (Main Heading)</option>
+                  {(config?.masters || [])
+                    .filter((m) => m.kind === 'group' && !m.disabled)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {ancestry(config, m.id).map((g) => g.name).join(' › ')}
+                      </option>
+                    ))}
+                </select>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Select <strong>Primary</strong> for a main heading, or an existing group for a sub-heading.
+                </p>
               </div>
-              )}
-              </fieldset>
-              <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6">
-                <button type="button" disabled={saving} onClick={closeEditor} className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">Cancel</button>
-                {!editId && !initialItem && <button type="submit" disabled={saving} value="next" className={action}>Save & new</button>}
-                <button type="submit" disabled={saving} className="px-4 py-2 bg-[#10B981] hover:bg-[#059669] text-white rounded-lg text-sm font-semibold shadow-sm transition-colors">{saving ? (photoFile ? 'Uploading…' : 'Saving…') : editId ? 'Update Product' : 'Save Product'}</button>
-              </div>
-            </form>
-          </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={quickSaving}
+                onClick={() => setQuickModal(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={quickSaving || !quickModal.name.trim()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#10B981] hover:bg-[#059669] rounded-xl disabled:opacity-50"
+              >
+                {quickSaving ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

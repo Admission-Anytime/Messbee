@@ -9,7 +9,11 @@ const POS = () => {
   const [customers, setCustomers] = useState([]);
   const warehouseState = useWarehouse(true);
   const [catalog, setProducts] = useState([]);
-  const products = catalog.map(p => ({ ...p, currentStock: warehouseState.available(p._id) }));
+  const products = catalog.map((p) => {
+    const whQty = warehouseState.available(p._id);
+    const fallbackStock = Number(p.currentStock ?? 0);
+    return { ...p, currentStock: whQty > 0 ? whQty : fallbackStock };
+  });
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState('');
   const [search, setSearch] = useState('');
@@ -20,10 +24,10 @@ const POS = () => {
   useEffect(() => {
     Promise.all([
       axios.get('/customers?limit=100', { withCredentials: true }),
-      loadProducts()
+      loadProducts(true)
     ]).then(([customerRes, productRes]) => {
       setCustomers(customerRes.data?.data || []);
-      setProducts(productRes);
+      setProducts(Array.isArray(productRes) ? productRes : []);
     }).catch(() => toast.error('Failed to initialize POS'));
   }, []);
 
@@ -66,13 +70,18 @@ const POS = () => {
   const balance = Math.max(grandTotal - Number(paidAmount || 0), 0);
 
   const completeSale = async () => {
-    if (!customer) return toast.warning('Select customer');
-    if (!warehouseState.ready) return toast.warning('Wait for warehouse details');
-    if (cart.some(item => item.quantity < 1 || item.quantity > warehouseState.available(item.product))) {
-      warehouseState.refresh();
-      return toast.warning('Review quantities against available warehouse stock');
+    if (!customer) return toast.warning('Please select a customer.');
+    if (!warehouseState.ready) return toast.warning('Warehouse stock is still loading.');
+    if (cart.length === 0) return toast.warning('Please add at least one product.');
+    for (const item of cart) {
+      const prod = products.find(p => p._id === item.product);
+      const maxAvail = prod ? prod.currentStock : warehouseState.available(item.product);
+      if (maxAvail <= 0) return toast.error(`"${item.name}" is out of stock.`);
+      if (item.quantity < 1 || item.quantity > maxAvail) {
+        warehouseState.refresh();
+        return toast.error(`Insufficient stock for "${item.name}": only ${maxAvail} available.`);
+      }
     }
-    if (cart.length === 0) return toast.warning('Add at least one product');
     setSubmitting(true);
     try {
       const normalizedItems = cart.map(item => ({
@@ -117,7 +126,23 @@ const POS = () => {
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6">
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by product name, SKU or barcode..." className="w-full px-4 py-3 text-sm border border-slate-200 rounded-lg outline-none focus:border-emerald-500" />
+            <input
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                const q = search.trim().toLowerCase();
+                if (!q) return;
+                const match = products.find(p => String(p.barcode || '').toLowerCase() === q || String(p.sku || '').toLowerCase() === q) || filteredProducts[0];
+                if (match) {
+                  if (Number(match.currentStock || 0) <= 0) return toast.error(`"${match.name}" is out of stock.`);
+                  addToCart(match);
+                  setSearch('');
+                }
+              }}
+              placeholder="Scan barcode, SKU or search product & press Enter..."
+              className="w-full px-4 py-3 text-sm border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+            />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {filteredProducts.map(product => (

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from '../../context/axios';
 import { toast } from 'react-toastify';
 
@@ -12,9 +13,11 @@ const emptyForm = {
 };
 
 const WarehouseManagement = () => {
+  const navigate = useNavigate();
   const [warehouses, setWarehouses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
@@ -22,14 +25,22 @@ const WarehouseManagement = () => {
   const [formData, setFormData] = useState(emptyForm);
   const [selectedWarehouse, setSelectedWarehouse] = useState(null);
   const [stock, setStock] = useState([]);
+  const [stockSearch, setStockSearch] = useState('');
   const [stockLoading, setStockLoading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchWarehouses = async () => {
     setLoading(true);
     try {
       const res = await axios.get(`/warehouses?search=${encodeURIComponent(search)}&page=${page}&limit=20`, { withCredentials: true });
-      setWarehouses(res.data?.data || []);
+      const list = res.data?.data || [];
+      setWarehouses(list);
       setTotalPages(res.data?.pagination?.pages || 1);
+      if (!selectedWarehouse && list.length > 0) {
+        const primary = list.find((w) => w.isPrimary) || list[0];
+        viewStock(primary);
+      }
     } catch (error) {
       toast.error('Failed to load warehouses');
     } finally {
@@ -79,16 +90,45 @@ const WarehouseManagement = () => {
     }
   };
 
-  const handleDelete = async warehouse => {
-    if (!window.confirm(`Delete "${warehouse.name}"?`)) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget?._id) return;
+    setDeleting(true);
     try {
-      await axios.delete(`/warehouses/${warehouse._id}`, { withCredentials: true });
+      await axios.delete(`/warehouses/${deleteTarget._id}`, { withCredentials: true });
       toast.success('Warehouse deleted');
-      if (selectedWarehouse?._id === warehouse._id) setSelectedWarehouse(null);
+      if (selectedWarehouse?._id === deleteTarget._id) {
+        setSelectedWarehouse(null);
+        setStock([]);
+      }
+      setDeleteTarget(null);
       fetchWarehouses();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to delete warehouse');
+    } finally {
+      setDeleting(false);
     }
+  };
+
+  const exportWarehouseStockCSV = () => {
+    if (!selectedWarehouse || !stock.length) return toast.info('No stock data to export');
+    const headers = ['Product Name', 'SKU', 'Quantity', 'Unit', 'Purchase Price', 'Stock Value'];
+    const rows = stock.map((item) => [
+      `"${String(item.product?.name || '').replace(/"/g, '""')}"`,
+      `"${String(item.product?.sku || '').replace(/"/g, '""')}"`,
+      item.quantity || 0,
+      item.product?.unit || 'pcs',
+      item.product?.purchasePrice || 0,
+      ((item.quantity || 0) * (item.product?.purchasePrice || 0)).toFixed(2),
+    ].join(','));
+    const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `${selectedWarehouse.code || 'warehouse'}_stock.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const viewStock = async warehouse => {
@@ -123,16 +163,50 @@ const WarehouseManagement = () => {
         </button>
       </div>
 
+      {/* Top KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Locations</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{warehouses.length}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Godowns / Stores</p>
+          <p className="text-2xl font-bold text-emerald-700 mt-1">{warehouses.filter((w) => w.status === 'active').length}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Selected SKUs</p>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{stock.length}</p>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Selected Stock Value</p>
+          <p className="text-2xl font-bold text-emerald-700 mt-1">
+            ₹{stock.reduce((sum, it) => sum + Number(it.quantity || 0) * Number(it.product?.purchasePrice || 0), 0).toLocaleString('en-IN')}
+          </p>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
         <div className="xl:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b border-slate-200">
+          <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
               value={search}
               onChange={event => { setSearch(event.target.value); setPage(1); }}
               placeholder="Search warehouse name or code..."
-              className="w-full sm:w-80 px-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+              className="w-full sm:w-64 px-4 py-2 text-sm border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
             />
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white outline-none focus:border-emerald-500"
+            >
+              <option value="">All Types</option>
+              <option value="main">Main Warehouse</option>
+              <option value="branch">Branch</option>
+              <option value="godown">Godown</option>
+              <option value="store">Store</option>
+              <option value="transit">Transit</option>
+            </select>
           </div>
           {loading ? (
             <div className="p-8 text-center text-sm text-slate-500">Loading warehouses...</div>
@@ -148,7 +222,9 @@ const WarehouseManagement = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {warehouses.map(warehouse => (
+                  {warehouses
+                    .filter((w) => !typeFilter || w.type === typeFilter)
+                    .map(warehouse => (
                     <tr
                       key={warehouse._id}
                       onClick={() => viewStock(warehouse)}
@@ -157,7 +233,7 @@ const WarehouseManagement = () => {
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-800">{warehouse.name}</div>
                         <div className="text-xs text-slate-400 font-mono mt-0.5">
-                          {warehouse.code}{warehouse.isPrimary ? ' • Primary' : ''}
+                          {warehouse.code}{warehouse.isPrimary ? ' • Primary' : ''}{warehouse.address ? ` • ${warehouse.address}` : ''}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-600 capitalize">{warehouse.type}</td>
@@ -167,9 +243,9 @@ const WarehouseManagement = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button onClick={event => { event.stopPropagation(); openEdit(warehouse); }} className="text-blue-600 text-sm font-semibold px-2 py-1">Edit</button>
+                        <button onClick={event => { event.stopPropagation(); openEdit(warehouse); }} className="text-blue-600 text-sm font-semibold px-2 py-1 hover:bg-blue-50 rounded">Edit</button>
                         {!warehouse.isPrimary && (
-                          <button onClick={event => { event.stopPropagation(); handleDelete(warehouse); }} className="text-rose-600 text-sm font-semibold px-2 py-1">Delete</button>
+                          <button onClick={event => { event.stopPropagation(); setDeleteTarget(warehouse); }} className="text-rose-600 text-sm font-semibold px-2 py-1 hover:bg-rose-50 rounded">Delete</button>
                         )}
                       </td>
                     </tr>
@@ -191,23 +267,71 @@ const WarehouseManagement = () => {
         </div>
 
         <div className="xl:col-span-2 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b border-slate-200">
-            <h2 className="font-bold text-slate-800">{selectedWarehouse ? `${selectedWarehouse.name} Stock` : 'Warehouse Stock'}</h2>
-            <p className="text-xs text-slate-500 mt-1">{selectedWarehouse ? 'Current product quantities in this location' : 'Select a warehouse to view stock'}</p>
+          <div className="p-4 border-b border-slate-200 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800">{selectedWarehouse ? `${selectedWarehouse.name} Stock` : 'Warehouse Stock'}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedWarehouse
+                    ? `${stock.reduce((s, i) => s + Number(i.quantity || 0), 0)} total units across ${stock.length} product(s)`
+                    : 'Select a warehouse to view stock'}
+                </p>
+              </div>
+              {selectedWarehouse && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/admin/inventory/transfers')}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg"
+                  >
+                    ⇄ Transfer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportWarehouseStockCSV}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+              )}
+            </div>
+            {selectedWarehouse && stock.length > 0 && (
+              <input
+                type="text"
+                value={stockSearch}
+                onChange={(e) => setStockSearch(e.target.value)}
+                placeholder="Filter stock by product or SKU..."
+                className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+              />
+            )}
           </div>
-          <div className="max-h-[520px] overflow-y-auto">
+          <div className="max-h-[460px] overflow-y-auto">
             {stockLoading ? (
               <div className="p-8 text-center text-sm text-slate-500">Loading stock...</div>
             ) : selectedWarehouse ? stock.length ? (
-              stock.map(item => (
-                <div key={item._id} className="p-4 border-b border-slate-100 flex justify-between items-center">
-                  <div>
-                    <p className="font-semibold text-sm text-slate-800">{item.product?.name}</p>
-                    <p className="text-xs text-slate-400 font-mono">{item.product?.sku}</p>
-                  </div>
-                  <span className="font-bold text-slate-800">{item.quantity} {item.product?.unit || 'pcs'}</span>
-                </div>
-              ))
+              stock
+                .filter((item) => !stockSearch.trim() || `${item.product?.name || ''} ${item.product?.sku || ''}`.toLowerCase().includes(stockSearch.trim().toLowerCase()))
+                .map(item => {
+                  const isLow = Number(item.quantity || 0) <= Number(item.product?.minimumStock || 0);
+                  const val = Number(item.quantity || 0) * Number(item.product?.purchasePrice || 0);
+                  return (
+                    <div key={item._id} className="p-3.5 border-b border-slate-100 flex justify-between items-center hover:bg-slate-50/70">
+                      <div>
+                        <p className="font-semibold text-sm text-slate-800">{item.product?.name}</p>
+                        <p className="text-xs text-slate-400 font-mono">
+                          {item.product?.sku} · Cost ₹{val.toLocaleString('en-IN')}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className={`font-bold text-sm ${isLow ? 'text-amber-600' : 'text-emerald-700'}`}>
+                          {item.quantity} {item.product?.unit || 'pcs'}
+                        </span>
+                        {isLow && <p className="text-[10px] font-semibold text-amber-600">Low stock</p>}
+                      </div>
+                    </div>
+                  );
+                })
             ) : (
               <div className="p-8 text-center text-sm text-slate-400">No stock in this warehouse</div>
             ) : (
@@ -264,6 +388,25 @@ const WarehouseManagement = () => {
                 <button type="submit" className="px-4 py-2 bg-[#10B981] text-white rounded-lg text-sm font-semibold">{editId ? 'Update' : 'Create'}</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4" onClick={() => !deleting && setDeleteTarget(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-slate-900 text-center">Delete Warehouse?</h3>
+            <p className="text-sm text-slate-500 text-center mt-1.5 mb-6">
+              Are you sure you want to delete <span className="font-semibold text-slate-800">"{deleteTarget.name}"</span>?
+            </p>
+            <div className="flex gap-3">
+              <button type="button" disabled={deleting} onClick={() => setDeleteTarget(null)} className="flex-1 py-2.5 text-sm font-semibold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50">
+                Cancel
+              </button>
+              <button type="button" disabled={deleting} onClick={handleConfirmDelete} className="flex-1 py-2.5 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl disabled:opacity-60">
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       )}
