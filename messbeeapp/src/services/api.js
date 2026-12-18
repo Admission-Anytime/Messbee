@@ -1567,4 +1567,31 @@ export const tenantSettingsService = {
   },
 };
 
+export const warehouseService = {
+  getWarehouses: async () => {
+    try {
+      const { data } = await api.get('/warehouses');
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('warehouseService.getWarehouses error:', err.message);
+      return [];
+    }
+  },
+
+  getWarehouseStock: async (id) => {
+    try {
+      const { data } = await api.get(`/warehouses/${id}/stock`);
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('warehouseService.getWarehouseStock error:', err.message);
+      return [];
+    }
+  },
+
+  createWarehouse: async (warehouseData) => {
+    const { data } = await api.post('/warehouses', warehouseData);
+    return data?.data || data;
+  },
+};
+
 export default api;

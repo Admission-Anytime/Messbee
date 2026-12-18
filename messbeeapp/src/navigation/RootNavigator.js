@@ -104,6 +104,23 @@ import CreateSalesInvoiceScreen from '../screens/inventory/CreateSalesInvoiceScr
 import InventoryReportScreen from '../screens/inventory/InventoryReportScreen';
 import GstReportScreen from '../screens/inventory/GstReportScreen';
 import BillingSettingsScreen from '../screens/inventory/BillingSettingsScreen';
+import BusinessProfileOsScreen from '../screens/businessos/BusinessProfileOsScreen';
+import BusinessSearchScreen from '../screens/businessos/BusinessSearchScreen';
+import BusinessNetworkProfileScreen from '../screens/businessos/BusinessNetworkProfileScreen';
+import BusinessLedgerScreen from '../screens/businessos/BusinessLedgerScreen';
+import BusinessStockTransfersScreen from '../screens/businessos/BusinessStockTransfersScreen';
+import BusinessPurchaseWorkflowScreen from '../screens/businessos/BusinessPurchaseWorkflowScreen';
+import BusinessSalesPipelineScreen from '../screens/businessos/BusinessSalesPipelineScreen';
+import BusinessTaxComplianceScreen from '../screens/businessos/BusinessTaxComplianceScreen';
+import BusinessOsShellScreen from '../screens/businessos/BusinessOsShellScreen';
+import BusinessAnalyticsScreen from '../screens/businessos/BusinessAnalyticsScreen';
+import BusinessCustomersScreen from '../screens/businessos/BusinessCustomersScreen';
+import BusinessDirectCatalogScreen from '../screens/businessos/BusinessDirectCatalogScreen';
+import BusinessLogisticsScreen from '../screens/businessos/BusinessLogisticsScreen';
+import BusinessPaymentsKhataScreen from '../screens/businessos/BusinessPaymentsKhataScreen';
+import BusinessAutomationFeedbackScreen from '../screens/businessos/BusinessAutomationFeedbackScreen';
+import BusinessNetworkWorkspaceScreen from '../screens/businessos/BusinessNetworkWorkspaceScreen';
+import BusinessQuickBillingScreen from '../screens/businessos/BusinessQuickBillingScreen';
 import DownloadReportScreen from '../screens/main/DownloadReportScreen';
 import { loadAuthToken, authService } from '../services/api';
 import { withMetaGuard } from '../components/MetaRouteGuard';
@@ -245,7 +262,8 @@ export default function RootNavigator() {
         <Stack.Screen name="FallbackMessageSettings" component={FallbackMessageSettingsScreen} />
         <Stack.Screen name="AutomationGlobalSettings" component={AutomationGlobalSettingsScreen} />
         <Stack.Screen name="CommerceCatalog" component={CommerceCatalogScreen} />
-        <Stack.Screen name="Inventory" component={InventoryScreen} />
+        <Stack.Screen name="Inventory" component={BusinessOsShellScreen} />
+        <Stack.Screen name="LegacyInventory" component={InventoryScreen} />
         <Stack.Screen name="BillingInvoices" component={BillingInvoicesScreen} />
         <Stack.Screen name="ContactGroups" component={ContactGroupsScreen} />
         <Stack.Screen name="MediaLibrary" component={MediaLibraryScreen} />
@@ -269,6 +287,23 @@ export default function RootNavigator() {
         <Stack.Screen name="InventoryReport" component={InventoryReportScreen} />
         <Stack.Screen name="GstReport" component={GstReportScreen} />
         <Stack.Screen name="BillingSettings" component={BillingSettingsScreen} />
+        <Stack.Screen name="BusinessProfileOs" component={BusinessProfileOsScreen} />
+        <Stack.Screen name="BusinessSearch" component={BusinessSearchScreen} />
+        <Stack.Screen name="BusinessNetworkProfile" component={BusinessNetworkProfileScreen} />
+        <Stack.Screen name="BusinessLedger" component={BusinessLedgerScreen} />
+        <Stack.Screen name="BusinessStockTransfers" component={BusinessStockTransfersScreen} />
+        <Stack.Screen name="BusinessPurchaseWorkflow" component={BusinessPurchaseWorkflowScreen} />
+        <Stack.Screen name="BusinessSalesPipeline" component={BusinessSalesPipelineScreen} />
+        <Stack.Screen name="BusinessTaxCompliance" component={BusinessTaxComplianceScreen} />
+        <Stack.Screen name="BusinessOsShell" component={BusinessOsShellScreen} />
+        <Stack.Screen name="BusinessAnalytics" component={BusinessAnalyticsScreen} />
+        <Stack.Screen name="BusinessCustomers" component={BusinessCustomersScreen} />
+        <Stack.Screen name="BusinessDirectCatalog" component={BusinessDirectCatalogScreen} />
+        <Stack.Screen name="BusinessLogistics" component={BusinessLogisticsScreen} />
+        <Stack.Screen name="BusinessPaymentsKhata" component={BusinessPaymentsKhataScreen} />
+        <Stack.Screen name="BusinessAutomationFeedback" component={BusinessAutomationFeedbackScreen} />
+        <Stack.Screen name="BusinessNetworkWorkspace" component={BusinessNetworkWorkspaceScreen} />
+        <Stack.Screen name="BusinessQuickBilling" component={BusinessQuickBillingScreen} />
         <Stack.Screen name="DownloadReport" component={DownloadReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
