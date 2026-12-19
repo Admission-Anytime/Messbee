@@ -250,11 +250,11 @@ const Accounting = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {[['Assets', balanceSheet.assets, balanceSheet.totalAssets, 'emerald'], ['Liabilities', balanceSheet.liabilities, balanceSheet.totalLiabilities, 'rose'], ['Equity', balanceSheet.equity, balanceSheet.totalEquity, 'indigo']].map(([title, rows, total, color]) => (
+          {[['Assets', balanceSheet.assets, balanceSheet.totalAssets, 'text-emerald-700'], ['Liabilities', balanceSheet.liabilities, balanceSheet.totalLiabilities, 'text-rose-700'], ['Equity', balanceSheet.equity, balanceSheet.totalEquity, 'text-indigo-700']].map(([title, rows, total, colorClass]) => (
             <div key={title} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
               <div className="p-4 border-b border-slate-200"><h2 className="font-bold text-slate-800">{title}</h2></div>
               <div className="p-4 space-y-3">{rows.map(row => <div key={row.code} className="flex justify-between text-sm"><span className="text-slate-600">{row.name}</span><span className="font-semibold text-slate-900">₹{Number(row.amount).toLocaleString()}</span></div>)}</div>
-              <div className="p-4 border-t border-slate-100 flex justify-between font-bold"><span>Total</span><span className={`text-${color}-700`}>₹{Number(total).toLocaleString()}</span></div>
+              <div className="p-4 border-t border-slate-100 flex justify-between font-bold"><span>Total</span><span className={colorClass}>₹{Number(total).toLocaleString()}</span></div>
             </div>
           ))}
         </div>

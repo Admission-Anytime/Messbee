@@ -327,8 +327,10 @@ const PurchaseModule = () => {
   };
 
   const handlePrint = () => {
-    const printContent = document.getElementById('printable-bill').innerHTML;
+    const el = document.getElementById('printable-bill');
+    if (!el) return toast.error('Printable bill content not ready');
     const printWindow = window.open('', '', 'height=800,width=800');
+    if (!printWindow) return toast.error('Pop-up blocked! Please allow pop-ups or use Download PDF.');
     printWindow.document.write('<html><head><title>Print Purchase Bill</title>');
     printWindow.document.write(`
       <style>
@@ -352,7 +354,7 @@ const PurchaseModule = () => {
       </style>
     `);
     printWindow.document.write('</head><body>');
-    printWindow.document.write(printContent);
+    printWindow.document.write(el.innerHTML);
     printWindow.document.write('</body></html>');
     printWindow.document.close();
     printWindow.focus();
@@ -469,8 +471,12 @@ const PurchaseModule = () => {
               </div>
               <div className="sm:text-right text-xs text-emerald-100 space-y-0.5">
                 <p className="text-base font-bold text-white">{createdBill.business?.companyName || 'MessBee Business'}</p>
-                {createdBill.business?.gstin && <p className="font-mono">GSTIN: {createdBill.business.gstin}</p>}
-                {createdBill.business?.address && <p>{createdBill.business.address}</p>}
+                {(createdBill.business?.gstin || createdBill.business?.gstNumber) && (
+                  <p className="font-mono">GSTIN: {createdBill.business.gstin || createdBill.business.gstNumber}</p>
+                )}
+                {(createdBill.business?.address || createdBill.business?.city) && (
+                  <p>{[createdBill.business.address, createdBill.business.city, createdBill.business.state, createdBill.business.pincode].filter(Boolean).join(', ')}</p>
+                )}
                 {createdBill.business?.phone && <p>Ph: {createdBill.business.phone}</p>}
               </div>
             </div>

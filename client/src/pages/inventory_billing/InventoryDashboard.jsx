@@ -62,8 +62,8 @@ const InventoryDashboard = () => {
       setOutOfStock(outRes.data.data);
       setProducts(prodRes);
       setSummary(summaryRes.data.data);
-      const comparison = await axios.get('/inventory/differences');
-      setDifferences(comparison.data.data);
+      const comparison = await axios.get('/inventory/differences').catch(() => ({ data: { data: [] } }));
+      setDifferences(comparison.data?.data || []);
     } catch (err) {
       toast.error('Failed to load inventory data');
     } finally {
@@ -125,7 +125,7 @@ const InventoryDashboard = () => {
   const handleAdjustStock = async (e) => {
     e.preventDefault();
     try {
-      if (!warehouseState.ready) return;
+      if (!warehouseState.ready) return toast.warning('Wait for warehouse stock to finish loading');
       await axios.post('/inventory/adjust', {
         ...adjustData, warehouse: warehouseState.warehouse || undefined, expected: localStock,
         confirmCount: !!mismatch && !!adjustData.confirmCount,

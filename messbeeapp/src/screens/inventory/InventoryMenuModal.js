@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 const INVENTORY_MENU_ITEMS = [
+  { key: 'BusinessOsHub', label: 'MessBee Business OS', icon: 'apps-outline', route: 'BusinessOsHub' },
   { key: 'Inventory', label: 'Inventory Dashboard', icon: 'cube-outline', route: 'Inventory' },
   { key: 'CategoriesCustomers', label: 'Category Management', icon: 'pricetags-outline', route: 'CategoriesCustomers' },
   { key: 'CommerceCatalog', label: 'Product Management', icon: 'cart-outline', route: 'CommerceCatalog' },

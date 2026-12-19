@@ -64,10 +64,16 @@ exports.createPurchase = async (req, res) => {
       throw new Error('At least one product is required in the purchase bill');
     }
 
-    // Auto-generate invoice number if not provided
+    // Auto-generate unique invoice number if not provided
     if (!req.body.invoiceNumber) {
-      const count = await Purchase.countDocuments({ tenantId });
-      req.body.invoiceNumber = `PUR-${new Date().getFullYear()}-${(count + 1).toString().padStart(4, '0')}`;
+      const year = new Date().getFullYear();
+      let seq = (await Purchase.countDocuments({ tenantId })) + 1;
+      let candidate = `PUR-${year}-${seq.toString().padStart(4, '0')}`;
+      while (await Purchase.exists({ tenantId, invoiceNumber: candidate }).session(session)) {
+        seq += 1;
+        candidate = `PUR-${year}-${seq.toString().padStart(4, '0')}`;
+      }
+      req.body.invoiceNumber = candidate;
     }
 
     // Create Purchase Bill
