@@ -47,7 +47,7 @@ const CustomerManagement = () => {
       setEditId(null);
       fetchCustomers();
     } catch (err) {
-      toast.error('Operation failed');
+      toast.error(err.response?.data?.message || 'Operation failed');
     }
   };
 

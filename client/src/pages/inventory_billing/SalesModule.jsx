@@ -198,7 +198,7 @@ const SalesModule = () => {
     }
     setSavingCustomer(true);
     try {
-      const { data } = await axios.post('/customers', newCustomer, { withCredentials: true });
+      const { data } = await axios.post('/customers', { ...newCustomer, gstNumber: newCustomer.gstin }, { withCredentials: true });
       if (data?.success && data?.data) {
         setCustomers((prev) => [data.data, ...prev]);
         setSelectedCustomer(data.data._id);
@@ -370,8 +370,10 @@ const SalesModule = () => {
   };
 
   const handlePrint = () => {
-    const printContent = document.getElementById('printable-invoice').innerHTML;
+    const el = document.getElementById('printable-invoice');
+    if (!el) return toast.error('Printable invoice content not ready');
     const printWindow = window.open('', '', 'height=800,width=800');
+    if (!printWindow) return toast.error('Pop-up blocked! Please allow pop-ups or use Download PDF.');
     printWindow.document.write('<html><head><title>Print Invoice</title>');
     printWindow.document.write(`
       <style>
@@ -393,7 +395,7 @@ const SalesModule = () => {
       </style>
     `);
     printWindow.document.write('</head><body>');
-    printWindow.document.write(printContent);
+    printWindow.document.write(el.innerHTML);
     printWindow.document.write('</body></html>');
     printWindow.document.close();
     printWindow.focus();
@@ -501,8 +503,12 @@ const SalesModule = () => {
               </div>
               <div className="sm:text-right text-xs text-emerald-100 space-y-0.5">
                 <p className="text-base font-bold text-white">{createdInvoice.business?.companyName || 'MessBee Business'}</p>
-                {createdInvoice.business?.gstin && <p className="font-mono">GSTIN: {createdInvoice.business.gstin}</p>}
-                {createdInvoice.business?.address && <p>{createdInvoice.business.address}</p>}
+                {(createdInvoice.business?.gstin || createdInvoice.business?.gstNumber) && (
+                  <p className="font-mono">GSTIN: {createdInvoice.business.gstin || createdInvoice.business.gstNumber}</p>
+                )}
+                {(createdInvoice.business?.address || createdInvoice.business?.city) && (
+                  <p>{[createdInvoice.business.address, createdInvoice.business.city, createdInvoice.business.state, createdInvoice.business.pincode].filter(Boolean).join(', ')}</p>
+                )}
                 {createdInvoice.business?.phone && <p>Ph: {createdInvoice.business.phone}</p>}
               </div>
             </div>
@@ -513,7 +519,7 @@ const SalesModule = () => {
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Billed To</p>
                 <p className="text-sm font-bold text-slate-900">{createdInvoice.customer?.customerName || 'Walk-in Customer'}</p>
                 {createdInvoice.customer?.mobile && <p className="text-slate-600 mt-0.5">Ph: {createdInvoice.customer.mobile}</p>}
-                {createdInvoice.customer?.gstin && <p className="text-slate-600 font-mono">GSTIN: {createdInvoice.customer.gstin}</p>}
+                {(createdInvoice.customer?.gstin || createdInvoice.customer?.gstNumber) && <p className="text-slate-600 font-mono">GSTIN: {createdInvoice.customer.gstin || createdInvoice.customer.gstNumber}</p>}
                 {createdInvoice.customer?.address && <p className="text-slate-600">{createdInvoice.customer.address}</p>}
               </div>
               <div className="sm:text-right space-y-1 text-slate-600">
@@ -826,7 +832,7 @@ const SalesModule = () => {
               <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
                 <span><strong>Mobile:</strong> {selectedCustomerObj.mobile || '—'}</span>
                 {selectedCustomerObj.email && <span><strong>Email:</strong> {selectedCustomerObj.email}</span>}
-                {selectedCustomerObj.gstin && <span><strong>GSTIN:</strong> <span className="font-mono">{selectedCustomerObj.gstin}</span></span>}
+                {(selectedCustomerObj.gstin || selectedCustomerObj.gstNumber) && <span><strong>GSTIN:</strong> <span className="font-mono">{selectedCustomerObj.gstin || selectedCustomerObj.gstNumber}</span></span>}
                 {selectedCustomerObj.address && <span><strong>Address:</strong> {selectedCustomerObj.address}</span>}
               </div>
             )}
