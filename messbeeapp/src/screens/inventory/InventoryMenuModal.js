@@ -11,7 +11,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 const INVENTORY_MENU_ITEMS = [
-  { key: 'BusinessOsHub', label: 'MessBee Business OS', icon: 'apps-outline', route: 'BusinessOsHub' },
+  { key: 'BusinessOsShell', label: 'MessBee Business OS', icon: 'apps-outline', route: 'BusinessOsShell' },
+  { key: 'BusinessNetworkWorkspace', label: 'MessBee Network (+ Create ID)', icon: 'swap-horizontal-outline', route: 'BusinessNetworkWorkspace' },
+  { key: 'BusinessQuickBilling', label: 'Quick Billing & POS', icon: 'receipt-outline', route: 'BusinessQuickBilling' },
+  { key: 'BusinessOsHub', label: 'Business OS Hub', icon: 'grid-outline', route: 'BusinessOsHub' },
   { key: 'Inventory', label: 'Inventory Dashboard', icon: 'cube-outline', route: 'Inventory' },
   { key: 'CategoriesCustomers', label: 'Category Management', icon: 'pricetags-outline', route: 'CategoriesCustomers' },
   { key: 'CommerceCatalog', label: 'Product Management', icon: 'cart-outline', route: 'CommerceCatalog' },
@@ -22,6 +25,17 @@ const INVENTORY_MENU_ITEMS = [
   { key: 'InventoryReport', label: 'Inventory Report', icon: 'bar-chart-outline', route: 'InventoryReport' },
   { key: 'GstReport', label: 'GST Report', icon: 'calculator-outline', route: 'GstReport' },
   { key: 'BillingSettings', label: 'Billing & Invoice Settings', icon: 'settings-outline', route: 'BillingSettings' },
+  { key: 'BusinessProfileOs', label: 'Business OS Profile & Bank', icon: 'person-circle-outline', route: 'BusinessProfileOs' },
+  { key: 'BusinessNetworkProfile', label: 'MessBee Network & Trade Feed', icon: 'globe-outline', route: 'BusinessNetworkProfile' },
+  { key: 'BusinessSearch', label: 'Global Business Search', icon: 'search-outline', route: 'BusinessSearch' },
+  { key: 'BusinessLedger', label: 'Business Payment Ledger', icon: 'wallet-outline', route: 'BusinessLedger' },
+  { key: 'BusinessSalesPipeline', label: 'Sales & Receivables', icon: 'trending-up-outline', route: 'BusinessSalesPipeline' },
+  { key: 'BusinessPurchaseWorkflow', label: 'Purchase & Restock Queue', icon: 'cart-outline', route: 'BusinessPurchaseWorkflow' },
+  { key: 'BusinessStockTransfers', label: 'Stock Transfers & Batches', icon: 'swap-horizontal-outline', route: 'BusinessStockTransfers' },
+  { key: 'BusinessTaxCompliance', label: 'GST & Tax Compliance', icon: 'shield-checkmark-outline', route: 'BusinessTaxCompliance' },
+  { key: 'BusinessLogistics', label: 'Delivery & Logistics', icon: 'car-outline', route: 'BusinessLogistics' },
+  { key: 'BusinessPaymentsKhata', label: 'Payments & Khata', icon: 'wallet-outline', route: 'BusinessPaymentsKhata' },
+  { key: 'BusinessAutomationFeedback', label: 'Automation & Follow-ups', icon: 'flash-outline', route: 'BusinessAutomationFeedback' },
 ];
 
 export default function InventoryMenuModal({ visible, onClose, navigation, activeRoute = 'Inventory' }) {

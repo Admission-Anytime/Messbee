@@ -1,0 +1,110 @@
+import React from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+const TOKENS = {
+  forest: '#0f3d2e',
+  ink: '#172a23',
+  muted: '#50645a',
+  surface: '#f6f8f7',
+  line: '#e1e9e4',
+  white: '#ffffff',
+};
+
+const MORE_APPS = [
+  { key: 'quick_bill', label: 'Quick Billing & POS', sub: 'Fast retail, wholesale & GST billing', icon: 'receipt-outline', bg: '#e8f3ee', color: '#0f3d2e' },
+  { key: 'orders', label: 'Order Processing', sub: 'Retail & Bulk/B2B orders', icon: 'cube-outline', bg: '#eef4ff', color: '#2563eb' },
+  { key: 'logistics', label: 'Delivery & Logistics', sub: 'Orders ready for dispatch or pickup', icon: 'car-outline', bg: '#ecfeff', color: '#0f766e' },
+  { key: 'payments', label: 'Payments & Khata', sub: 'Cash, UPI & B2B ledger records', icon: 'wallet-outline', bg: '#fef7e6', color: '#b45309' },
+  { key: 'returns', label: 'Returns & Exchange', sub: 'Review & resolve return cases', icon: 'refresh-outline', bg: '#fef2f2', color: '#dc2626' },
+  { key: 'branches', label: 'Branch & Team Control', sub: 'Switch location & transfer stock', icon: 'git-branch-outline', bg: '#f5f3ff', color: '#6d28d9' },
+  { key: 'broadcast', label: 'Smart Broadcast', sub: 'Draft broadcast & share catalog', icon: 'megaphone-outline', bg: '#fff7ed', color: '#c2410c' },
+  { key: 'automation', label: 'Automation & Feedback', sub: 'Pending customer follow-ups', icon: 'flash-outline', bg: '#ecfeff', color: '#0e7490' },
+  { key: 'analytics', label: 'Business Analytics', sub: 'Payment mix & sales by location', icon: 'bar-chart-outline', bg: '#eef4ff', color: '#1d4ed8' },
+  { key: 'customers', label: 'Active Network & Customers', sub: 'Contacts & pending follow-ups', icon: 'people-outline', bg: '#e8f3ee', color: '#0f3d2e' },
+];
+
+export default function BusinessMoreTab({
+  refreshing,
+  onRefresh,
+  onBackHome,
+  onOpenAppTile,
+}) {
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={TOKENS.forest} />}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.topBlock}>
+        <TouchableOpacity style={styles.backLink} onPress={onBackHome}>
+          <Ionicons name="chevron-back" size={16} color={TOKENS.forest} />
+          <Text style={styles.backLinkText}>Back to Home</Text>
+        </TouchableOpacity>
+        <Text style={styles.title}>Business Apps</Text>
+        <Text style={styles.sub}>Explore your business operating tools.</Text>
+      </View>
+
+      <View style={styles.list}>
+        {MORE_APPS.map((app) => (
+          <TouchableOpacity
+            key={app.key}
+            style={styles.appRow}
+            activeOpacity={0.82}
+            onPress={() => onOpenAppTile(app.key)}
+          >
+            <View style={[styles.iconBox, { backgroundColor: app.bg }]}>
+              <Ionicons name={app.icon} size={20} color={app.color} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.appTitle}>{app.label}</Text>
+              <Text style={styles.appSub}>{app.sub}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={TOKENS.muted} />
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={{ height: 105 }} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: TOKENS.surface },
+  content: { paddingBottom: 20 },
+  topBlock: {
+    backgroundColor: TOKENS.white,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: TOKENS.line,
+  },
+  backLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
+  backLinkText: { fontSize: 12.5, fontWeight: '700', color: TOKENS.forest },
+  title: { fontSize: 21, fontWeight: '900', color: TOKENS.ink },
+  sub: { fontSize: 12, color: TOKENS.muted, marginTop: 2 },
+  list: { padding: 16, gap: 10 },
+  appRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: TOKENS.white,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+    gap: 12,
+  },
+  iconBox: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  appTitle: { fontSize: 14.5, fontWeight: '800', color: TOKENS.ink },
+  appSub: { fontSize: 12, color: TOKENS.muted, marginTop: 2 },
+});
