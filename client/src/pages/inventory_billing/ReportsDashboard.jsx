@@ -498,14 +498,14 @@ const ReportsDashboard = () => {
     <div className="space-y-6">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          ['Total Units', inventoryReport.summary.totalUnits.toLocaleString(), 'slate'],
-          ['Purchase Valuation', `₹${inventoryReport.summary.purchaseValuation.toLocaleString()}`, 'emerald'],
-          ['Selling Valuation', `₹${inventoryReport.summary.sellingValuation.toLocaleString()}`, 'blue'],
-          ['Warehouses', inventoryReport.summary.warehouseCount, 'indigo']
-        ].map(([label, value, color]) => (
+          ['Total Units', inventoryReport.summary.totalUnits.toLocaleString(), 'text-slate-700'],
+          ['Purchase Valuation', `₹${inventoryReport.summary.purchaseValuation.toLocaleString()}`, 'text-emerald-700'],
+          ['Selling Valuation', `₹${inventoryReport.summary.sellingValuation.toLocaleString()}`, 'text-blue-700'],
+          ['Warehouses', inventoryReport.summary.warehouseCount, 'text-indigo-700']
+        ].map(([label, value, colorClass]) => (
           <div key={label} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-            <p className={`text-xl sm:text-2xl font-bold mt-2 text-${color}-700`}>{value}</p>
+            <p className={`text-xl sm:text-2xl font-bold mt-2 ${colorClass}`}>{value}</p>
           </div>
         ))}
       </div>
@@ -539,14 +539,14 @@ const ReportsDashboard = () => {
           </div>
           <div className="p-4 grid grid-cols-2 gap-3">
             {[
-              ['Expired', inventoryReport.batchSummary.expired.length, 'rose'],
-              ['0-30 Days', inventoryReport.batchSummary.expiring30.length, 'amber'],
-              ['31-60 Days', inventoryReport.batchSummary.expiring60.length, 'blue'],
-              ['61-90 Days', inventoryReport.batchSummary.expiring90.length, 'emerald']
-            ].map(([label, value, color]) => (
-              <div key={label} className={`border border-${color}-200 bg-${color}-50/40 rounded-lg p-3`}>
-                <p className={`text-xs font-semibold text-${color}-700`}>{label}</p>
-                <p className={`text-xl font-bold mt-1 text-${color}-700`}>{value}</p>
+              ['Expired', inventoryReport.batchSummary.expired.length, 'border-rose-200 bg-rose-50/40', 'text-rose-700'],
+              ['0-30 Days', inventoryReport.batchSummary.expiring30.length, 'border-amber-200 bg-amber-50/40', 'text-amber-700'],
+              ['31-60 Days', inventoryReport.batchSummary.expiring60.length, 'border-blue-200 bg-blue-50/40', 'text-blue-700'],
+              ['61-90 Days', inventoryReport.batchSummary.expiring90.length, 'border-emerald-200 bg-emerald-50/40', 'text-emerald-700']
+            ].map(([label, value, cardClass, textClass]) => (
+              <div key={label} className={`border ${cardClass} rounded-lg p-3`}>
+                <p className={`text-xs font-semibold ${textClass}`}>{label}</p>
+                <p className={`text-xl font-bold mt-1 ${textClass}`}>{value}</p>
               </div>
             ))}
           </div>

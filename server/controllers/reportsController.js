@@ -130,13 +130,30 @@ exports.getSalesReport = async (req, res) => {
     const report = await Sales.aggregate([
       { $match: matchStage },
       { $unwind: "$products" },
-      { 
-        $group: { 
-          _id: "$products.product", 
+      {
+        $group: {
+          _id: "$products.product",
           totalQuantitySold: { $sum: "$products.quantity" },
           totalRevenue: { $sum: "$products.total" },
-          totalGST: { $sum: "$products.gst" }
-        } 
+          totalGST: {
+            $sum: {
+              $multiply: [
+                {
+                  $max: [
+                    0,
+                    {
+                      $subtract: [
+                        { $multiply: ["$products.quantity", "$products.sellingPrice"] },
+                        { $ifNull: ["$products.discount", 0] }
+                      ]
+                    }
+                  ]
+                },
+                { $divide: [{ $ifNull: ["$products.gst", 0] }, 100] }
+              ]
+            }
+          }
+        }
       },
       {
         $lookup: {

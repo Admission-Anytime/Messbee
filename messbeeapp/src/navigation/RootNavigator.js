@@ -81,6 +81,14 @@ import AwayMessageSettingsScreen from '../screens/automation/AwayMessageSettings
 import FallbackMessageSettingsScreen from '../screens/automation/FallbackMessageSettingsScreen';
 import AutomationGlobalSettingsScreen from '../screens/automation/AutomationGlobalSettingsScreen';
 import InventoryScreen from '../screens/main/InventoryScreen';
+import BusinessOsHubScreen from '../screens/businessos/BusinessOsHubScreen';
+import BusinessBillDetailScreen from '../screens/businessos/BusinessBillDetailScreen';
+import BusinessBranchDetailScreen from '../screens/businessos/BusinessBranchDetailScreen';
+import BusinessPartyDetailScreen from '../screens/businessos/BusinessPartyDetailScreen';
+import BusinessCatalogShareScreen from '../screens/businessos/BusinessCatalogShareScreen';
+import BusinessPulseAnalyticsScreen from '../screens/businessos/BusinessPulseAnalyticsScreen';
+import BusinessStockAuditScreen from '../screens/businessos/BusinessStockAuditScreen';
+import BusinessNetworkDirectoryScreen from '../screens/businessos/BusinessNetworkDirectoryScreen';
 import BillingInvoicesScreen from '../screens/main/BillingInvoicesScreen';
 import ContactGroupsScreen from '../screens/main/ContactGroupsScreen';
 import MediaLibraryScreen from '../screens/main/MediaLibraryScreen';
@@ -264,6 +272,14 @@ export default function RootNavigator() {
         <Stack.Screen name="CommerceCatalog" component={CommerceCatalogScreen} />
         <Stack.Screen name="Inventory" component={BusinessOsShellScreen} />
         <Stack.Screen name="LegacyInventory" component={InventoryScreen} />
+        <Stack.Screen name="BusinessOsHub" component={BusinessOsHubScreen} />
+        <Stack.Screen name="BusinessBillDetail" component={BusinessBillDetailScreen} />
+        <Stack.Screen name="BusinessBranchDetail" component={BusinessBranchDetailScreen} />
+        <Stack.Screen name="BusinessPartyDetail" component={BusinessPartyDetailScreen} />
+        <Stack.Screen name="BusinessCatalogShare" component={BusinessCatalogShareScreen} />
+        <Stack.Screen name="BusinessPulseAnalytics" component={BusinessPulseAnalyticsScreen} />
+        <Stack.Screen name="BusinessStockAudit" component={BusinessStockAuditScreen} />
+        <Stack.Screen name="BusinessNetworkDirectory" component={BusinessNetworkDirectoryScreen} />
         <Stack.Screen name="BillingInvoices" component={BillingInvoicesScreen} />
         <Stack.Screen name="ContactGroups" component={ContactGroupsScreen} />
         <Stack.Screen name="MediaLibrary" component={MediaLibraryScreen} />

@@ -16,24 +16,29 @@ const BillingSettings = () => {
   const fetchSettings = async () => {
     try {
       const res = await axios.get('/tenant-settings', { withCredentials: true });
-      if (res.data?.billing) {
-        setFormData(res.data.billing);
+      const b = res.data?.data?.billing || res.data?.billing;
+      if (b) {
+        setFormData((prev) => ({ ...prev, ...b }));
       }
     } catch (err) {
-      console.log('Error fetching billing settings', err);
+      toast.error(err?.response?.data?.message || 'Failed to load billing settings');
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!String(formData.companyName || '').trim()) {
+      return toast.warning('Company Name is required');
+    }
     setLoading(true);
     try {
       await axios.put('/tenant-settings', { billing: formData }, { withCredentials: true });
       toast.success('Billing Settings updated successfully!');
     } catch (error) {
-      toast.error('Failed to update settings');
+      toast.error(error?.response?.data?.message || 'Failed to update settings');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

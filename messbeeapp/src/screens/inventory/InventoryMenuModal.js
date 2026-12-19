@@ -14,6 +14,7 @@ const INVENTORY_MENU_ITEMS = [
   { key: 'BusinessOsShell', label: 'MessBee Business OS', icon: 'apps-outline', route: 'BusinessOsShell' },
   { key: 'BusinessNetworkWorkspace', label: 'MessBee Network (+ Create ID)', icon: 'swap-horizontal-outline', route: 'BusinessNetworkWorkspace' },
   { key: 'BusinessQuickBilling', label: 'Quick Billing & POS', icon: 'receipt-outline', route: 'BusinessQuickBilling' },
+  { key: 'BusinessOsHub', label: 'Business OS Hub', icon: 'grid-outline', route: 'BusinessOsHub' },
   { key: 'Inventory', label: 'Inventory Dashboard', icon: 'cube-outline', route: 'Inventory' },
   { key: 'CategoriesCustomers', label: 'Category Management', icon: 'pricetags-outline', route: 'CategoriesCustomers' },
   { key: 'CommerceCatalog', label: 'Product Management', icon: 'cart-outline', route: 'CommerceCatalog' },

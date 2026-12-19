@@ -48,7 +48,7 @@ const SupplierManagement = () => {
       setEditId(null);
       fetchSuppliers();
     } catch (err) {
-      toast.error('Operation failed');
+      toast.error(err.response?.data?.message || 'Operation failed');
     }
   };
 
