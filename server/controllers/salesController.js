@@ -1,6 +1,7 @@
 const { calculateSale } = require('../services/saleTotals');
 const { postMovement, resolveWarehouse } = require('../services/stockMovement');
 const Sales = require('../models/Sales');
+const Customer = require('../models/Customer');
 const mongoose = require('mongoose');
 
 exports.getSales = async (req, res) => {
@@ -62,6 +63,18 @@ exports.createSale = async (req, res) => {
 
     if (!req.body.products || req.body.products.length === 0) {
       throw new Error('At least one product is required in the sales invoice');
+    }
+
+    if (!req.body.customer) {
+      let walkIn = await Customer.findOne({ tenantId, customerName: 'Walk-in Customer' }).session(session);
+      if (!walkIn) {
+        [walkIn] = await Customer.create([{
+          tenantId,
+          customerName: 'Walk-in Customer',
+          mobile: '0000000000',
+        }], { session });
+      }
+      req.body.customer = walkIn._id;
     }
 
     const { products, grandTotal, paidAmount } = calculateSale(req.body);

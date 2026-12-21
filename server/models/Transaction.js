@@ -6,6 +6,11 @@ const transactionSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  tenantId: {
+    type: mongoose.Schema.ObjectId,
+    ref: 'Tenant',
+    index: true
+  },
   transactionId: {
     type: String,
     required: [true, 'Transaction ID is required'],
@@ -14,6 +19,25 @@ const transactionSchema = new mongoose.Schema({
   desc: {
     type: String,
     required: [true, 'Description is required']
+  },
+  type: {
+    type: String,
+    enum: ['credit', 'debit'],
+    default: 'credit'
+  },
+  paymentMode: {
+    type: String,
+    default: 'UPI'
+  },
+  referenceNumber: {
+    type: String,
+    default: ''
+  },
+  referenceId: {
+    type: String
+  },
+  referenceType: {
+    type: String
   },
   amount: {
     type: Number,

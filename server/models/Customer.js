@@ -14,7 +14,8 @@ const customerSchema = new mongoose.Schema({
   address: { type: String },
   city: { type: String },
   state: { type: String },
-  pincode: { type: String }
+  pincode: { type: String },
+  followUpCompletedAt: { type: Date, default: null }
 }, { timestamps: true });
 
 customerSchema.index({ tenantId: 1, mobile: 1 });
