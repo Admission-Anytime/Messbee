@@ -249,6 +249,37 @@ export default function InventoryScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
+      {/* MessBee Business OS Quick Launch */}
+      <TouchableOpacity
+        style={{
+          marginHorizontal: 16,
+          marginTop: 10,
+          marginBottom: 2,
+          backgroundColor: '#0f3d2e',
+          borderRadius: 14,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+        activeOpacity={0.85}
+        onPress={() => navigation.navigate('BusinessOsShell')}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+          <Ionicons name="apps" size={20} color="#c5e8b7" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: '#ffffff', fontSize: 13.5, fontWeight: '800' }}>
+              MessBee Business OS
+            </Text>
+            <Text style={{ color: '#c5e8b7', fontSize: 11.5 }}>
+              Quick Bill, Orders, Stock Transfers, Khata &amp; Analytics
+            </Text>
+          </View>
+        </View>
+        <Ionicons name="arrow-forward" size={18} color="#d9f0cb" />
+      </TouchableOpacity>
+
       {/* Summary KPI Strip (Total Products, Out of Stock, Est. Revenue) */}
       <View style={styles.kpiStrip}>
         <TouchableOpacity
