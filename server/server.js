@@ -316,6 +316,9 @@ app.use('/api/reports', require('./routes/reportsRoutes'));
 // ================== UNIVERSAL SLOT BOOKING ENGINE ==================
 app.use('/api/entities', require('./routes/entityRoutes'));
 
+// ================== BUSINESS OS & MESSBEE NETWORK ==================
+app.use('/api/business-os', require('./routes/businessOsRoutes'));
+
 // ================== TEMP DEV FIX (REMOVE AFTER USE) ==================
 // Fixes isEmailVerified + password for a user — local dev only
 if (process.env.NODE_ENV !== 'production') {

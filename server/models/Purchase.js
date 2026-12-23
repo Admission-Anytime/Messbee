@@ -30,9 +30,10 @@ const purchaseSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['draft', 'posted', 'cancelled', 'partially_returned', 'returned'],
+    enum: ['draft', 'posted', 'verified', 'cancelled', 'partially_returned', 'returned'],
     default: 'posted'
   },
+  grnVerifiedAt: { type: Date, default: null },
   notes: { type: String }
 }, { timestamps: true });
 
