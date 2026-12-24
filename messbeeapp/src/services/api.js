@@ -85,10 +85,14 @@ export const setAuthToken = async (token, refreshToken = undefined) => {
 };
 
 export const loadAuthToken = async () => {
-  // Always enforce live production API for APK / release builds
-  currentEnv = 'live';
-  BASE_URL = LIVE_BASE_URL;
-  api.defaults.baseURL = LIVE_BASE_URL;
+  try {
+    const savedEnv = await AsyncStorage.getItem(SERVER_ENV_KEY);
+    if (savedEnv === 'local' || savedEnv === 'live') {
+      currentEnv = savedEnv;
+      BASE_URL = savedEnv === 'local' ? LOCAL_BASE_URL : LIVE_BASE_URL;
+      api.defaults.baseURL = BASE_URL;
+    }
+  } catch (_) {}
   if (userToken) return userToken;
   try {
     const [stored, storedRefresh] = await Promise.all([
@@ -1592,6 +1596,189 @@ export const warehouseService = {
   createWarehouse: async (payload) => {
     const { data } = await api.post('/warehouses', payload);
     return data?.data || data;
+  },
+};
+
+// ==================== BUSINESS OS & MESSBEE NETWORK SERVICE ====================
+export const businessOsService = {
+  getPulse: async (warehouseId = null) => {
+    try {
+      const url = warehouseId ? `/business-os/pulse?warehouseId=${warehouseId}` : '/business-os/pulse';
+      const { data } = await api.get(url);
+      return data?.data || data;
+    } catch (err) {
+      console.warn('businessOsService.getPulse error:', err.message);
+      return null;
+    }
+  },
+
+  getNetworkWorkspace: async () => {
+    try {
+      const { data } = await api.get('/business-os/network');
+      return data?.data || data;
+    } catch (err) {
+      console.warn('businessOsService.getNetworkWorkspace error:', err.message);
+      return null;
+    }
+  },
+
+  upsertNetworkId: async (payload) => {
+    const { data } = await api.put('/business-os/network/id', payload);
+    return data?.data || data;
+  },
+
+  verifyPurchaseGrn: async (purchaseId) => {
+    const { data } = await api.post(`/business-os/network/grn/${purchaseId}/verify`);
+    return data?.data || data;
+  },
+
+  getDirectCatalog: async (networkId = 'all') => {
+    try {
+      const { data } = await api.get(`/business-os/catalog/${encodeURIComponent(networkId)}`);
+      return data?.data || data;
+    } catch (err) {
+      console.warn('businessOsService.getDirectCatalog error:', err.message);
+      return null;
+    }
+  },
+
+  dispatchOrder: async (payload) => {
+    const { data } = await api.post('/business-os/logistics/dispatch', payload);
+    return data?.data || data;
+  },
+
+  toggleFollowUp: async (customerId) => {
+    const { data } = await api.post(`/business-os/followups/${customerId}/toggle`);
+    return data?.data || data;
+  },
+
+  resolveSalePayment: async (saleId, payload = {}) => {
+    const { data } = await api.post(`/business-os/sales/${saleId}/resolve`, payload);
+    return data?.data || data;
+  },
+
+  getB2bOrders: async () => {
+    try {
+      const { data } = await api.get('/business-os/b2b-orders');
+      return data?.data || { supplierInbox: [], buyerOrders: [], all: [] };
+    } catch (err) {
+      console.warn('businessOsService.getB2bOrders error:', err.message);
+      return { supplierInbox: [], buyerOrders: [], all: [] };
+    }
+  },
+
+  createB2bOrder: async (payload) => {
+    const { data } = await api.post('/business-os/b2b-orders', payload);
+    return data?.data || data;
+  },
+
+  fulfillB2bOrder: async (orderId) => {
+    const { data } = await api.post(`/business-os/b2b-orders/${orderId}/fulfill`);
+    return data?.data || data;
+  },
+
+  getSalesReturns: async () => {
+    try {
+      const { data } = await api.get('/sales-workflow/returns');
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('businessOsService.getSalesReturns error:', err.message);
+      return [];
+    }
+  },
+
+  resolveReturn: async (returnId) => {
+    const { data } = await api.post(`/business-os/returns/${returnId}/resolve`);
+    return data?.data || data;
+  },
+
+  askAiPartner: async (prompt = '', warehouseId = null) => {
+    const { data } = await api.post('/business-os/ai/ask', { prompt, warehouseId });
+    return data?.data || data;
+  },
+
+  searchWorkspace: async (q = '') => {
+    try {
+      const { data } = await api.get(`/business-os/search?q=${encodeURIComponent(q)}`);
+      return data?.data || { products: [], sales: [], purchases: [], customers: [], suppliers: [] };
+    } catch (err) {
+      console.warn('businessOsService.searchWorkspace error:', err.message);
+      return null;
+    }
+  },
+
+  checkBillPdfAvailable: async (billId, type = 'sales') => {
+    try {
+      const { data } = await api.get(
+        `/business-os/bills/${billId}/pdf?check=1&type=${encodeURIComponent(type)}`
+      );
+      return Boolean(data?.available);
+    } catch (_) {
+      return false;
+    }
+  },
+
+  getBillPdfUrl: async (billId, type = 'sales') => {
+    const token = getAuthToken() || (await loadAuthToken());
+    const qs = [`type=${encodeURIComponent(type)}`];
+    if (token) qs.push(`token=${encodeURIComponent(token)}`);
+    return `${BASE_URL}/business-os/bills/${billId}/pdf?${qs.join('&')}`;
+  },
+
+  getBillImageUrl: async (billId, type = 'sales') => {
+    const token = getAuthToken() || (await loadAuthToken());
+    const qs = [`type=${encodeURIComponent(type)}`];
+    if (token) qs.push(`token=${encodeURIComponent(token)}`);
+    return `${BASE_URL}/business-os/bills/${billId}/image?${qs.join('&')}`;
+  },
+
+  prepareBillWhatsappImage: async (billId, payload = {}) => {
+    const { data } = await api.post(`/business-os/bills/${billId}/whatsapp-image`, payload);
+    return data?.data || data;
+  },
+};
+
+export const stockTransferService = {
+  getTransfers: async () => {
+    try {
+      const { data } = await api.get('/stock-transfers?limit=50');
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('stockTransferService.getTransfers error:', err.message);
+      return [];
+    }
+  },
+
+  createTransfer: async (payload) => {
+    const { data } = await api.post('/stock-transfers', payload);
+    return data?.data || data;
+  },
+
+  postTransfer: async (id) => {
+    const { data } = await api.post(`/stock-transfers/${id}/post`);
+    return data?.data || data;
+  },
+};
+
+export const batchService = {
+  getBatches: async (productId = null) => {
+    try {
+      const url = productId ? `/batches?productId=${productId}` : '/batches';
+      const { data } = await api.get(url);
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('batchService.getBatches error:', err.message);
+      return [];
+    }
+  },
+
+  getExpirySummary: async () => {
+    try {
+      const { data } = await api.get('/batches/expiry-summary');
+      return data?.data || data;
+    } catch (err) {
+      return null;
+    }
   },
 };
 

@@ -140,21 +140,40 @@ export default function BusinessNetworkDirectoryScreen({ navigation }) {
 
     setSavingParty(true);
     try {
-      const payload = {
-        name: partyName.trim(),
-        phone: partyPhone.trim(),
-        email: partyEmail.trim(),
-        gstin: partyGstin.trim().toUpperCase(),
-        address: partyAddress.trim(),
-      };
+      const displayName = partyName.trim();
+      const mobile = partyPhone.trim();
+      const gstNumber = partyGstin.trim().toUpperCase();
+      const payload =
+        partyRole === 'customer'
+          ? {
+              customerName: displayName,
+              mobile,
+              email: partyEmail.trim(),
+              gstNumber,
+              address: partyAddress.trim(),
+            }
+          : {
+              companyName: displayName,
+              contactPerson: displayName,
+              mobile,
+              email: partyEmail.trim(),
+              gstNumber,
+              address: partyAddress.trim(),
+            };
       const created =
         partyRole === 'customer'
           ? await customerService.createCustomer(payload)
           : await supplierService.createSupplier(payload);
+      const normalizedParty = {
+        ...(created || payload),
+        name: created?.customerName || created?.companyName || created?.name || displayName,
+        phone: created?.mobile || created?.phone || mobile,
+        gstin: created?.gstNumber || created?.gstin || gstNumber,
+      };
 
       Alert.alert(
         'Saved',
-        `${partyRole === 'customer' ? 'Customer' : 'Supplier'} "${payload.name}" added.`,
+        `${partyRole === 'customer' ? 'Customer' : 'Supplier'} "${displayName}" added.`,
         [
           {
             text: 'View Ledger',
@@ -162,7 +181,7 @@ export default function BusinessNetworkDirectoryScreen({ navigation }) {
               navigation.navigate('BusinessPartyDetail', {
                 partyType: partyRole,
                 partyId: created?._id || created?.id,
-                partyData: created || payload,
+                partyData: normalizedParty,
               }),
           },
           { text: 'OK' },

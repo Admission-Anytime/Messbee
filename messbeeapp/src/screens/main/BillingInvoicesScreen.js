@@ -162,35 +162,40 @@ export default function BillingInvoicesScreen({ navigation }) {
       return;
     }
     const unitPrice = Number(targetProduct.sellingPrice ?? targetProduct.price ?? 0);
+    const money = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
     const subTotal = unitPrice * qty;
     const disc = Number(discount) || 0;
     if (disc < 0) {
       Alert.alert('Validation Error', 'Discount cannot be negative.');
       return;
     }
+    if (subTotal - disc < 0) {
+      Alert.alert('Validation Error', 'Discount cannot exceed line subtotal.');
+      return;
+    }
     const taxRate = Number(targetProduct.gstPercentage ?? 18);
-    const gstAmount = Math.round((subTotal * taxRate) / 100);
-    const grandTotal = Math.max(0, subTotal + gstAmount - disc);
+    const net = subTotal - disc;
+    const lineTotal = money(net + (net * taxRate) / 100);
+    const gstAmount = money(lineTotal - net);
+    const grandTotal = lineTotal;
 
     const payload = {
       customer: selectedCustomerId,
+      invoiceNumber: `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`,
       products: [
         {
           product: targetProduct._id,
           quantity: qty,
-          unitPrice,
-          gstPercentage: taxRate,
-          gstAmount,
-          totalAmount: subTotal + gstAmount,
+          sellingPrice: unitPrice,
+          discount: disc,
+          gst: taxRate,
+          total: lineTotal,
         },
       ],
-      subTotal,
-      totalTax: gstAmount,
-      discount: disc,
       grandTotal,
       paidAmount: paymentStatus === 'paid' ? grandTotal : 0,
       balanceAmount: paymentStatus === 'paid' ? 0 : grandTotal,
-      paymentMethod,
+      paymentMode: paymentMethod,
       paymentStatus,
       salesDate: new Date().toISOString(),
     };

@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  businessOsService,
   commerceService,
   reportsService,
   salesService,
@@ -48,19 +49,22 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
   const [refreshing, setRefreshing] = useState(false);
   const [compareModal, setCompareModal] = useState(false);
   const [dashboardStats, setDashboardStats] = useState(null);
+  const [pulseData, setPulseData] = useState(null);
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
 
   const loadData = useCallback(async () => {
     try {
-      const [dash, sls, prods, whs] = await Promise.all([
+      const [dash, sls, prods, whs, pulse] = await Promise.all([
         reportsService.getDashboardStats(),
         salesService.getSales('', 1, 50),
         commerceService.getProducts(),
         warehouseService.getWarehouses(),
+        businessOsService.getPulse(selectedBranch?._id || null),
       ]);
       setDashboardStats(dash);
+      setPulseData(pulse);
       setSales(Array.isArray(sls) ? sls : []);
       setProducts(Array.isArray(prods) ? prods : []);
       setWarehouses(Array.isArray(whs) ? whs : []);
@@ -70,7 +74,7 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [selectedBranch?._id]);
 
   useEffect(() => {
     loadData();
@@ -82,30 +86,30 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
   }, [loadData]);
 
   const totalSales = useMemo(() => {
+    if (pulseData?.totalSales !== undefined) return Number(pulseData.totalSales || 0);
     if (dashboardStats?.monthlySales !== undefined) return Number(dashboardStats.monthlySales || 0);
     return sales.reduce((acc, s) => acc + Number(s.grandTotal ?? s.totalAmount ?? 0), 0);
-  }, [dashboardStats, sales]);
+  }, [dashboardStats, pulseData, sales]);
 
-  const lowStockCount = useMemo(
-    () =>
-      products.filter((p) => {
-        const qty = Number(p.stock ?? p.currentStock ?? 0);
-        const min = Number(p.lowStockThreshold ?? p.minimumStock ?? 5);
-        return qty > 0 && qty <= min;
-      }).length,
-    [products]
-  );
+  const lowStockCount = useMemo(() => {
+    if (pulseData?.lowStockCount !== undefined) return Number(pulseData.lowStockCount || 0);
+    return products.filter((p) => {
+      const qty = Number(p.stock ?? p.currentStock ?? 0);
+      const min = Number(p.lowStockThreshold ?? p.minimumStock ?? 5);
+      return qty > 0 && qty <= min;
+    }).length;
+  }, [products, pulseData]);
 
-  const pendingCount = useMemo(
-    () =>
-      sales.filter((s) => {
-        const st = String(s.paymentStatus || '').toLowerCase();
-        return st === 'unpaid' || st === 'pending' || st === 'partial';
-      }).length,
-    [sales]
-  );
+  const pendingCount = useMemo(() => {
+    if (pulseData?.pendingActions !== undefined) return Number(pulseData.pendingActions || 0);
+    return sales.filter((s) => {
+      const st = String(s.paymentStatus || '').toLowerCase();
+      return st === 'unpaid' || st === 'pending' || st === 'partial';
+    }).length;
+  }, [pulseData, sales]);
 
   const paymentMix = useMemo(() => {
+    if (pulseData?.paymentMix) return pulseData.paymentMix;
     let cash = 0;
     let upi = 0;
     let khata = 0;
@@ -117,19 +121,22 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
       else khata += amt;
     });
     return { cash, upi, khata };
-  }, [sales]);
+  }, [pulseData, sales]);
 
   const salesByLocation = useMemo(() => {
+    if (Array.isArray(pulseData?.salesByLocation) && pulseData.salesByLocation.length > 0) {
+      return pulseData.salesByLocation;
+    }
     const map = {};
     warehouses.forEach((w) => {
       map[w.name] = 0;
     });
     sales.forEach((s) => {
-      const loc = s.warehouseName || s.warehouseId?.name || warehouses[0]?.name || 'Main Warehouse';
+      const loc = s.warehouse?.name || s.warehouseName || s.warehouseId?.name || warehouses[0]?.name || 'Main Warehouse';
       map[loc] = (map[loc] || 0) + Number(s.grandTotal ?? s.totalAmount ?? 0);
     });
     return Object.entries(map).map(([name, amount]) => ({ name, amount }));
-  }, [sales, warehouses]);
+  }, [pulseData, sales, warehouses]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>

@@ -83,6 +83,24 @@ exports.updateSettings = async (req, res) => {
       settings.metaCommerce = metaCommerce;
       settings.markModified('metaCommerce');
     }
+    if (req.body.businessName !== undefined) settings.businessName = String(req.body.businessName).trim();
+    if (req.body.gstin !== undefined) settings.gstin = String(req.body.gstin).trim().toUpperCase();
+    if (req.body.phone !== undefined) settings.phone = String(req.body.phone).trim();
+    if (req.body.email !== undefined) settings.email = String(req.body.email).trim();
+    if (req.body.address !== undefined) settings.address = String(req.body.address).trim();
+    if (req.body.bankDetails !== undefined) {
+      settings.bankDetails = { ...(settings.bankDetails || {}), ...req.body.bankDetails };
+      settings.markModified('bankDetails');
+    }
+    if (req.body.businessNetwork !== undefined) {
+      const nextNet = { ...(settings.businessNetwork || {}), ...req.body.businessNetwork };
+      if (nextNet.networkId) {
+        nextNet.networkId = String(nextNet.networkId).trim().replace(/^@/, '').toLowerCase();
+        nextNet.handle = nextNet.networkId;
+      }
+      settings.businessNetwork = nextNet;
+      settings.markModified('businessNetwork');
+    }
 
     await settings.save();
 

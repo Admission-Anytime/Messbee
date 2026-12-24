@@ -42,6 +42,10 @@ const UserSchema = new mongoose.Schema({
     enum: ['ADMIN', 'MANAGER', 'AGENT', 'user', 'admin'],
     default: 'AGENT'
   },
+  permissions: {
+    type: [String],
+    default: []
+  },
   tenantId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

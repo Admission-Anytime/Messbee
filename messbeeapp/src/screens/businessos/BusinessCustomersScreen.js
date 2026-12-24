@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { customerService } from '../../services/api';
+import { businessOsService, customerService } from '../../services/api';
 
 const TOKENS = {
   forest: '#0f3d2e',
@@ -34,7 +34,13 @@ export default function BusinessCustomersScreen({ navigation }) {
   const loadCustomers = useCallback(async () => {
     try {
       const list = await customerService.getCustomers('', 1, 50);
-      setCustomers(Array.isArray(list) ? list : []);
+      const arr = Array.isArray(list) ? list : [];
+      setCustomers(arr);
+      const doneMap = {};
+      arr.forEach((c) => {
+        if (c.followUpCompletedAt) doneMap[c._id || c.id] = true;
+      });
+      setCompletedIds(doneMap);
     } catch (err) {
       console.warn('BusinessCustomers load error:', err.message);
     } finally {
@@ -52,8 +58,13 @@ export default function BusinessCustomersScreen({ navigation }) {
     loadCustomers();
   }, [loadCustomers]);
 
-  const toggleFollowUp = (id) => {
+  const toggleFollowUp = async (id) => {
     setCompletedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    try {
+      await businessOsService.toggleFollowUp(id);
+    } catch (err) {
+      console.warn('toggleFollowUp error:', err.message);
+    }
   };
 
   return (
@@ -161,6 +172,36 @@ export default function BusinessCustomersScreen({ navigation }) {
               }}
             >
               <Text style={styles.completeBtnText}>Complete follow-up</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{
+                borderWidth: 1,
+                borderColor: TOKENS.line,
+                backgroundColor: TOKENS.surface,
+                borderRadius: 12,
+                paddingVertical: 12,
+                alignItems: 'center',
+                marginTop: 8,
+              }}
+              onPress={() => {
+                const c = selectedCustomer;
+                setSelectedCustomer(null);
+                if (c) {
+                  navigation.navigate('BusinessPartyDetail', {
+                    partyType: 'customer',
+                    partyId: c._id || c.id,
+                    partyData: {
+                      ...c,
+                      name: c.customerName || c.name,
+                      phone: c.mobile || c.phone,
+                    },
+                  });
+                }
+              }}
+            >
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: TOKENS.ink }}>
+                Open Customer Ledger &amp; History
+              </Text>
             </TouchableOpacity>
           </View>
         </View>

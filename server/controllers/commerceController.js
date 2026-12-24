@@ -69,8 +69,27 @@ exports.updateProduct = async (req, res, next) => {
     // Catalog edits must never post stock or revalue inventory, even from older clients.
     const patch = {};
     const body = req.body;
-    for (const key of ['name','description','sku','category','sellingPrice','productImage','brand','minimumStock','shop','goal']) {
-      if (body[key] !== undefined) patch[key] = body[key];
+    const allowedFields = [
+      'name', 'description', 'sku', 'category', 'stockGroup', 'alias', 'modelNumber',
+      'manufacturer', 'partNumber', 'countryOfOrigin', 'brand', 'unit',
+      'sellingPrice', 'purchasePrice', 'wholesalePrice', 'distributorPrice', 'mrp',
+      'gstPercentage', 'hsnCode', 'barcode', 'productImage',
+      'minimumStock', 'safetyStock', 'dailyUsage', 'leadTimeDays', 'rackBin',
+      'preferredSupplier', 'supplierSku', 'minimumOrderQty', 'packSize',
+      'warrantyMonths', 'shelfLifeDays', 'netWeightKg', 'grossWeightKg',
+      'lengthCm', 'widthCm', 'heightCm',
+      'trackBatch', 'trackExpiry', 'trackSerial',
+      'shop', 'goal', 'status',
+    ];
+    for (const key of allowedFields) {
+      if (body[key] !== undefined && body[key] !== '') patch[key] = body[key];
+    }
+    if (body.description === '') patch.description = '';
+    if (body.barcode === '') patch.barcode = '';
+    if (body.hsnCode === '') patch.hsnCode = '';
+    if (body.rackBin === '') patch.rackBin = '';
+    if (body.isActive !== undefined && patch.status === undefined) {
+      patch.status = body.isActive ? 'active' : 'inactive';
     }
     if (body.img !== undefined) patch.productImage ??= body.img;
     if (body.price !== undefined && body.shop === undefined) patch.sellingPrice ??= body.price;

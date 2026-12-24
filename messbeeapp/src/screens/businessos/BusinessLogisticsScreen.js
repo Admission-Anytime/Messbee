@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { purchaseService, salesService } from '../../services/api';
+import { businessOsService, purchaseService, salesService } from '../../services/api';
 import { validateForm } from '../../utils/validation';
 
 const TOKENS = {
@@ -63,6 +63,17 @@ export default function BusinessLogisticsScreen({ navigation }) {
       ]);
       setSales(Array.isArray(sls) ? sls : []);
       setPurchases(Array.isArray(purs) ? purs : []);
+      const hydrated = {};
+      (Array.isArray(sls) ? sls : []).forEach((s) => {
+        if (s.dispatchInfo && s.dispatchInfo.trackingNo) {
+          hydrated[s._id] = {
+            courier: s.dispatchInfo.courier,
+            tracking: s.dispatchInfo.trackingNo,
+            vehicle: s.dispatchInfo.vehicleNo || '',
+          };
+        }
+      });
+      setDispatchState(hydrated);
     } catch (err) {
       console.warn('BusinessLogistics load error:', err.message);
     } finally {
@@ -127,7 +138,7 @@ export default function BusinessLogisticsScreen({ navigation }) {
     setErrors({});
   };
 
-  const handleSaveDispatch = () => {
+  const handleSaveDispatch = async () => {
     const { isValid, errors: formErrors } = validateForm({
       courier: { value: courier, required: true, minLength: 2, label: 'Courier / Driver Name' },
       trackingNo: { value: trackingNo, required: true, minLength: 3, label: 'LR / Tracking Number' },
@@ -135,16 +146,28 @@ export default function BusinessLogisticsScreen({ navigation }) {
     setErrors(formErrors);
     if (!isValid || !activeOrder) return;
 
-    setDispatchState((prev) => ({
-      ...prev,
-      [activeOrder.id]: {
-        courier: courier.trim(),
-        tracking: trackingNo.trim(),
-        vehicle: vehicleNo.trim(),
-      },
-    }));
-    setActiveOrder(null);
-    Alert.alert('Dispatched', `${activeOrder.code} marked as dispatched.`);
+    try {
+      if (activeOrder.type === 'Outbound Delivery') {
+        await businessOsService.dispatchOrder({
+          orderId: activeOrder.id,
+          courier: courier.trim(),
+          trackingNo: trackingNo.trim(),
+          vehicleNo: vehicleNo.trim(),
+        });
+      }
+      setDispatchState((prev) => ({
+        ...prev,
+        [activeOrder.id]: {
+          courier: courier.trim(),
+          tracking: trackingNo.trim(),
+          vehicle: vehicleNo.trim(),
+        },
+      }));
+      setActiveOrder(null);
+      Alert.alert('Dispatched', `${activeOrder.code} marked as dispatched.`);
+    } catch (err) {
+      Alert.alert('Dispatch Failed', err?.response?.data?.message || err.message || 'Could not save dispatch.');
+    }
   };
 
   const handleShareSlip = async (order) => {

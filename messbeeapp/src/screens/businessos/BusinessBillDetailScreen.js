@@ -18,6 +18,11 @@ import {
   billingService,
   salesService,
 } from '../../services/api';
+import {
+  downloadBillDocument,
+  sendBillImageInFullChat,
+  shareBillSummary,
+} from '../../utils/billShare';
 import { validateForm } from '../../utils/validation';
 
 const COLORS = {
@@ -178,35 +183,35 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
     return { label: bill?.paymentStatus || bill?.status || 'Recorded', bg: COLORS.blueSoft, color: COLORS.blue };
   }, [bill]);
 
+  const getShareOpts = () => ({
+    isSale,
+    docNumber,
+    partyName: party.name,
+    partyPhone: party.phone,
+    items,
+    subtotal: totals.subtotal,
+    tax: totals.tax,
+    grandTotal: totals.grandTotal,
+    paidAmount: totals.paid,
+    statusLabel: statusMeta.label,
+  });
+
   const handleShareBill = async () => {
     if (!bill) return;
-    const itemLines = items
-      .map((it, idx) => {
-        const name = it.productName || it.name || it.productId?.name || `Item ${idx + 1}`;
-        const qty = Number(it.quantity ?? it.qty ?? 1);
-        const lineAmt = Number(it.total ?? it.lineTotal ?? qty * Number(it.price ?? it.unitPrice ?? 0));
-        return `${idx + 1}. ${name} x ${qty} = ${formatCurrency(lineAmt)}`;
-      })
-      .join('\n');
+    await shareBillSummary(bill, getShareOpts());
+  };
 
-    const msg = [
-      `${isSale ? 'SALES INVOICE' : 'PURCHASE BILL'}: ${docNumber}`,
-      `Date: ${formatDate(bill.invoiceDate || bill.purchaseDate || bill.createdAt)}`,
-      `${isSale ? 'Customer' : 'Supplier'}: ${party.name}${party.phone ? ` (${party.phone})` : ''}`,
-      itemLines ? `\nItems:\n${itemLines}` : '',
-      `\nTaxable Subtotal: ${formatCurrency(totals.subtotal)}`,
-      `GST / Tax: ${formatCurrency(totals.tax)}`,
-      `Grand Total: ${formatCurrency(totals.grandTotal)}`,
-      `Status: ${statusMeta.label}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
+  const handleDownloadPdf = async () => {
+    if (!bill) return;
+    await downloadBillDocument(bill._id || bill.id || billId, bill, getShareOpts());
+  };
 
-    try {
-      await Share.share({ message: msg });
-    } catch (err) {
-      console.warn('Share bill error:', err.message);
-    }
+  const handleWhatsAppShare = async () => {
+    if (!bill) return;
+    await sendBillImageInFullChat(bill._id || bill.id || billId, bill, {
+      ...getShareOpts(),
+      navigation,
+    });
   };
 
   const openPaymentModal = () => {
@@ -244,6 +249,7 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
         amount: Number(payAmount),
         paymentMode: payMode,
         referenceNumber: payRef.trim(),
+        desc: payNotes.trim(),
         description: payNotes.trim(),
         referenceId: bill?._id || bill?.id || billId,
         referenceType: isSale ? 'sale' : 'purchase',
@@ -278,6 +284,9 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
           <Text style={styles.headerEyebrow}>{isSale ? 'SALES INVOICE' : 'PURCHASE BILL'}</Text>
           <Text style={styles.headerTitle} numberOfLines={1}>{docNumber}</Text>
         </View>
+        <TouchableOpacity style={styles.iconActionBtn} onPress={handleDownloadPdf}>
+          <Ionicons name="download-outline" size={18} color={COLORS.brand} />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.iconActionBtn} onPress={handleShareBill}>
           <Ionicons name="share-social-outline" size={18} color={COLORS.brand} />
         </TouchableOpacity>
@@ -353,20 +362,19 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.actionTile} onPress={openPaymentModal}>
               <Ionicons name="wallet-outline" size={18} color={COLORS.brand} />
-              <Text style={styles.actionTileText}>Record Payment</Text>
+              <Text style={styles.actionTileText}>Pay</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionTile} onPress={handleDownloadPdf}>
+              <Ionicons name="download-outline" size={18} color={COLORS.blue} />
+              <Text style={styles.actionTileText}>Download PDF</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionTile} onPress={handleWhatsAppShare}>
+              <Ionicons name="logo-whatsapp" size={18} color="#16A34A" />
+              <Text style={styles.actionTileText}>WhatsApp</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.actionTile} onPress={handleShareBill}>
-              <Ionicons name="document-attach-outline" size={18} color={COLORS.blue} />
-              <Text style={styles.actionTileText}>Share Summary</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionTile}
-              onPress={() =>
-                navigation.navigate(isSale ? 'CreateSalesInvoice' : 'CreatePurchaseBill')
-              }
-            >
-              <Ionicons name="copy-outline" size={18} color={COLORS.amber} />
-              <Text style={styles.actionTileText}>New {isSale ? 'Invoice' : 'Bill'}</Text>
+              <Ionicons name="share-social-outline" size={18} color={COLORS.amber} />
+              <Text style={styles.actionTileText}>Share</Text>
             </TouchableOpacity>
           </View>
 
