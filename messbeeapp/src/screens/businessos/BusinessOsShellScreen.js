@@ -13,10 +13,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   authService,
   billingService,
+  businessOsService,
   commerceService,
   customerService,
   inventoryService,
@@ -24,6 +26,7 @@ import {
   purchaseService,
   reportsService,
   salesService,
+  stockTransferService,
   tenantSettingsService,
   warehouseService,
 } from '../../services/api';
@@ -90,12 +93,15 @@ export default function BusinessOsShellScreen({ navigation }) {
   const [industryModal, setIndustryModal] = useState(null);
   const [aiModal, setAiModal] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiReply, setAiReply] = useState(null);
+  const [salesReturns, setSalesReturns] = useState([]);
 
   // Create Branch Modal
   const [createBranchModal, setCreateBranchModal] = useState(false);
   const [brName, setBrName] = useState('');
   const [brCode, setBrCode] = useState('');
-  const [brType, setBrType] = useState('warehouse');
+  const [brType, setBrType] = useState('branch');
   const [brAddr, setBrAddr] = useState('');
   const [brErrors, setBrErrors] = useState({});
   const [savingBr, setSavingBr] = useState(false);
@@ -139,7 +145,7 @@ export default function BusinessOsShellScreen({ navigation }) {
 
   const loadWorkspace = useCallback(async () => {
     try {
-      const [u, s, whs, prods, sls, purs, dash, notifs, custs] = await Promise.all([
+      const [u, s, whs, prods, sls, purs, dash, notifs, custs, pulse, rets] = await Promise.all([
         authService.getCurrentUser(),
         tenantSettingsService.getSettings(),
         warehouseService.getWarehouses(),
@@ -149,6 +155,8 @@ export default function BusinessOsShellScreen({ navigation }) {
         reportsService.getDashboardStats(),
         notificationService.getNotifications(),
         customerService.getCustomers('', 1, 40),
+        businessOsService.getPulse(selectedBranch?._id || null),
+        businessOsService.getSalesReturns(),
       ]);
       setUser(u);
       setSettings(s);
@@ -156,9 +164,17 @@ export default function BusinessOsShellScreen({ navigation }) {
       setProducts(Array.isArray(prods) ? prods : []);
       setSales(Array.isArray(sls) ? sls : []);
       setPurchases(Array.isArray(purs) ? purs : []);
-      setDashboardStats(dash);
+      setDashboardStats(
+        pulse
+          ? {
+              ...(dash || {}),
+              monthlySales: pulse.totalSales ?? dash?.monthlySales,
+            }
+          : dash
+      );
       setNotifications(Array.isArray(notifs) ? notifs : []);
       setCustomers(Array.isArray(custs) ? custs : []);
+      setSalesReturns(Array.isArray(rets) ? rets : []);
     } catch (err) {
       console.warn('BusinessOsShell load error:', err.message);
     } finally {
@@ -167,9 +183,11 @@ export default function BusinessOsShellScreen({ navigation }) {
     }
   }, []);
 
-  useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+  useFocusEffect(
+    useCallback(() => {
+      loadWorkspace();
+    }, [loadWorkspace])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -201,16 +219,7 @@ export default function BusinessOsShellScreen({ navigation }) {
   };
 
   const openAddProduct = (prod = null) => {
-    setEditingProd(prod);
-    setProdName(prod?.name || '');
-    setProdRetail(prod ? String(prod.price ?? prod.sellingPrice ?? '') : '');
-    setProdWholesale(prod ? String(prod.wholesalePrice ?? '') : '');
-    setProdSku(prod?.sku || '');
-    setProdStock(prod ? String(prod.stock ?? prod.currentStock ?? 0) : '0');
-    setProdBarcode(prod?.barcode || '');
-    setProdActive(prod ? prod.isActive !== false : true);
-    setProdErrors({});
-    setProdModal(true);
+    navigation.navigate('BusinessProductForm', { product: prod || null });
   };
 
   const handleSaveProduct = async () => {
@@ -227,11 +236,14 @@ export default function BusinessOsShellScreen({ navigation }) {
       const payload = {
         name: prodName.trim(),
         price: Number(prodRetail),
+        sellingPrice: Number(prodRetail),
         wholesalePrice: prodWholesale ? Number(prodWholesale) : Number(prodRetail),
+        distributorPrice: prodDistributor ? Number(prodDistributor) : undefined,
         sku: prodSku.trim(),
         stock: Number(prodStock),
         barcode: prodBarcode.trim(),
         isActive: prodActive,
+        status: prodActive ? 'active' : 'inactive',
       };
       if (editingProd) {
         await commerceService.updateProduct(editingProd._id || editingProd.id, payload);
@@ -285,7 +297,9 @@ export default function BusinessOsShellScreen({ navigation }) {
     if (!posProduct) return 0;
     const base =
       posTier === 'Wholesale'
-        ? Number(posProduct.wholesalePrice ?? posProduct.price ?? 0)
+        ? Number(posProduct.wholesalePrice ?? posProduct.price ?? posProduct.sellingPrice ?? 0)
+        : posTier === 'Distributor'
+        ? Number(posProduct.distributorPrice ?? posProduct.wholesalePrice ?? posProduct.price ?? posProduct.sellingPrice ?? 0)
         : Number(posProduct.price ?? posProduct.sellingPrice ?? 0);
     const qty = Math.max(0, Number(posQty || 0));
     const gst = Number(posGst || 0);
@@ -307,28 +321,61 @@ export default function BusinessOsShellScreen({ navigation }) {
     try {
       const unitPrice =
         posTier === 'Wholesale'
-          ? Number(posProduct.wholesalePrice ?? posProduct.price ?? 0)
+          ? Number(posProduct.wholesalePrice ?? posProduct.price ?? posProduct.sellingPrice ?? 0)
+          : posTier === 'Distributor'
+          ? Number(posProduct.distributorPrice ?? posProduct.wholesalePrice ?? posProduct.price ?? posProduct.sellingPrice ?? 0)
           : Number(posProduct.price ?? posProduct.sellingPrice ?? 0);
+      const qNum = Number(posQty);
+      const gNum = Number(posGst || 0);
+      const netAmt = unitPrice * qNum;
+      const roundedTotal = Math.round(((netAmt + (netAmt * gNum) / 100) + Number.EPSILON) * 100) / 100;
+      const paidAmount = posPayMode === 'Khata / B2B' ? 0 : roundedTotal;
+      const balanceAmount = Math.max(0, Math.round((roundedTotal - paidAmount + Number.EPSILON) * 100) / 100);
+      const selectedWh = warehouses.find((w) => w.name === posLocation);
+
+      let customerId = posCustomer?._id || posCustomer?.id;
+      if (!customerId) {
+        const existingWalkIn = customers.find(
+          (c) => String(c.customerName || c.name || '').trim().toLowerCase() === 'walk-in customer'
+        );
+        if (existingWalkIn) {
+          customerId = existingWalkIn._id || existingWalkIn.id;
+        } else {
+          try {
+            const createdWalkIn = await customerService.createCustomer({
+              customerName: 'Walk-in Customer',
+              mobile: '0000000000',
+            });
+            customerId = createdWalkIn?._id || createdWalkIn?.id;
+          } catch (_) {
+            // Backend will resolve Walk-in Customer if omitted
+          }
+        }
+      }
+
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
       await salesService.createSale({
-        customerId: posCustomer?._id || posCustomer?.id || undefined,
-        customerName: posCustomer ? posCustomer.customerName || posCustomer.name : 'Walk-in Customer',
-        warehouseName: posLocation,
+        ...(customerId ? { customer: customerId } : {}),
+        ...(selectedWh?._id || selectedWh?.id ? { warehouse: selectedWh._id || selectedWh.id } : {}),
+        invoiceNumber,
         paymentMode: posPayMode,
-        paymentStatus: posPayMode === 'Khata / B2B' ? 'unpaid' : 'paid',
-        grandTotal: Number(posTotal.toFixed(2)),
-        items: [
+        paymentStatus: balanceAmount === 0 ? 'paid' : 'unpaid',
+        paidAmount,
+        balanceAmount,
+        grandTotal: roundedTotal,
+        products: [
           {
-            productId: posProduct._id || posProduct.id,
-            productName: posProduct.name,
-            quantity: Number(posQty),
-            unitPrice,
-            gstRate: Number(posGst || 0),
-            total: Number(posTotal.toFixed(2)),
+            product: posProduct._id || posProduct.id,
+            quantity: qNum,
+            sellingPrice: unitPrice,
+            discount: 0,
+            gst: gNum,
+            total: roundedTotal,
           },
         ],
       });
       setPosModal(false);
-      Alert.alert('Bill Created', `Quick bill for ${formatINR(posTotal)} recorded.`);
+      Alert.alert('Bill Created', `Quick bill for ${formatINR(roundedTotal)} recorded.`);
       loadWorkspace();
     } catch (err) {
       Alert.alert('Billing Failed', err?.response?.data?.message || err.message || 'Unable to create bill.');
@@ -338,12 +385,7 @@ export default function BusinessOsShellScreen({ navigation }) {
   };
 
   const openTransferModal = () => {
-    setTrFrom(warehouses[0]?.name || 'Main Warehouse');
-    setTrTo(warehouses[1]?.name || '');
-    setTrProduct(products[0] || null);
-    setTrQty('1');
-    setTrErrors({});
-    setTransferModal(true);
+    navigation.navigate('BusinessStockTransfers');
   };
 
   const handleTransferStock = async () => {
@@ -361,15 +403,37 @@ export default function BusinessOsShellScreen({ navigation }) {
 
     setSavingTr(true);
     try {
-      const current = Number(trProduct.stock ?? trProduct.currentStock ?? 0);
-      const next = Math.max(0, current - Number(trQty));
-      await inventoryService.adjustStock(
-        trProduct._id || trProduct.id,
-        next,
-        `Transfer: ${trFrom.trim()} -> ${trTo.trim()} (${trQty} units)`
+      const qtyInt = Math.max(1, Math.round(Number(trQty)));
+      const fromWh = warehouses.find(
+        (w) => String(w.name || '').trim().toLowerCase() === trFrom.trim().toLowerCase()
       );
+      const toWh = warehouses.find(
+        (w) => String(w.name || '').trim().toLowerCase() === trTo.trim().toLowerCase()
+      );
+      const productId = trProduct._id || trProduct.id;
+
+      if (fromWh && toWh && String(fromWh._id) !== String(toWh._id)) {
+        const created = await stockTransferService.createTransfer({
+          fromWarehouse: fromWh._id,
+          toWarehouse: toWh._id,
+          items: [{ product: productId, quantity: qtyInt }],
+          notes: `Transfer: ${trFrom.trim()} -> ${trTo.trim()} (${qtyInt} units)`,
+        });
+        const transferId = created?._id || created?.id;
+        if (transferId) {
+          await stockTransferService.postTransfer(transferId);
+        }
+      } else {
+        const current = Number(trProduct.stock ?? trProduct.currentStock ?? 0);
+        const next = Math.max(0, current - qtyInt);
+        await inventoryService.adjustStock(
+          productId,
+          next,
+          `Transfer: ${trFrom.trim()} -> ${trTo.trim()} (${qtyInt} units)`
+        );
+      }
       setTransferModal(false);
-      Alert.alert('Transfer Recorded', `${trQty} units transferred to ${trTo.trim()}.`);
+      Alert.alert('Transfer Recorded', `${qtyInt} units transferred to ${trTo.trim()}.`);
       loadWorkspace();
     } catch (err) {
       Alert.alert('Transfer Failed', err?.response?.data?.message || err.message || 'Could not transfer stock.');
@@ -386,6 +450,27 @@ export default function BusinessOsShellScreen({ navigation }) {
     }
     if (key === 'customers') {
       return navigation.navigate('BusinessCustomers');
+    }
+    if (key === 'network_workspace') {
+      return navigation.navigate('BusinessNetworkWorkspace');
+    }
+    if (key === 'purchase_workflow') {
+      return navigation.navigate('BusinessPurchaseWorkflow');
+    }
+    if (key === 'stock_audit') {
+      return navigation.navigate('BusinessStockAudit');
+    }
+    if (key === 'stock_transfers') {
+      return navigation.navigate('BusinessStockTransfers');
+    }
+    if (key === 'gst_tax') {
+      return navigation.navigate('BusinessTaxCompliance');
+    }
+    if (key === 'catalog_builder') {
+      return navigation.navigate('BusinessCatalogShare');
+    }
+    if (key === 'network_masters') {
+      return navigation.navigate('BusinessNetworkDirectory');
     }
     if (key === 'payments') {
       return setInfoModal({
@@ -584,9 +669,18 @@ export default function BusinessOsShellScreen({ navigation }) {
           onToggleProductActive={handleToggleProductActive}
           onOpenAppTile={handleOpenAppTile}
           onOpenIndustry={(ind) => setIndustryModal(ind)}
-          onOpenAiPartner={(preset) => {
-            setAiPrompt(preset || '');
+          onOpenAiPartner={async (preset) => {
+            const p = preset || '';
+            setAiPrompt(p);
+            setAiReply(null);
             setAiModal(true);
+            setAiLoading(true);
+            try {
+              const res = await businessOsService.askAiPartner(p, selectedBranch?._id || null);
+              setAiReply(res);
+            } finally {
+              setAiLoading(false);
+            }
           }}
         />
       ) : activeTab === 'orders' ? (
@@ -683,17 +777,27 @@ export default function BusinessOsShellScreen({ navigation }) {
               <Text style={styles.choiceSub}>Consolidated workspace</Text>
             </TouchableOpacity>
             {warehouses.map((w) => (
-              <TouchableOpacity
-                key={w._id}
-                style={[styles.choiceRow, selectedBranch?._id === w._id && styles.choiceRowActive]}
-                onPress={() => {
-                  setSelectedBranch(w);
-                  setBranchModal(false);
-                }}
-              >
-                <Text style={styles.choiceTitle}>{w.name}</Text>
-                <Text style={styles.choiceSub}>{w.type || 'Warehouse'} · {w.code || 'LIVE'}</Text>
-              </TouchableOpacity>
+              <View key={w._id} style={[styles.choiceRow, selectedBranch?._id === w._id && styles.choiceRowActive, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }]}>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    setSelectedBranch(w);
+                    setBranchModal(false);
+                  }}
+                >
+                  <Text style={styles.choiceTitle}>{w.name}</Text>
+                  <Text style={styles.choiceSub}>{w.type || 'Warehouse'} · {w.code || 'LIVE'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ backgroundColor: TOKENS.white, borderWidth: 1, borderColor: TOKENS.line, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
+                  onPress={() => {
+                    setBranchModal(false);
+                    navigation.navigate('BusinessBranchDetail', { warehouseId: w._id, warehouseData: w });
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: TOKENS.forest }}>Stock</Text>
+                </TouchableOpacity>
+              </View>
             ))}
             <TouchableOpacity
               style={styles.primaryBtn}
@@ -701,7 +805,7 @@ export default function BusinessOsShellScreen({ navigation }) {
                 setBranchModal(false);
                 setBrName('');
                 setBrCode('');
-                setBrType('warehouse');
+                setBrType('branch');
                 setBrAddr('');
                 setBrErrors({});
                 setCreateBranchModal(true);
@@ -850,6 +954,15 @@ export default function BusinessOsShellScreen({ navigation }) {
               }}
             >
               <Text style={styles.outlineBtnText}>Open live catalog</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.outlineBtn, { marginTop: 8 }]}
+              onPress={() => {
+                setShareModal(false);
+                navigation.navigate('BusinessCatalogShare');
+              }}
+            >
+              <Text style={styles.outlineBtnText}>Open Quote &amp; Catalog Builder</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1212,11 +1325,38 @@ export default function BusinessOsShellScreen({ navigation }) {
               </TouchableOpacity>
             </View>
             <Text style={styles.modalSub}>
-              {sales.filter((s) => ['unpaid', 'pending', 'partial'].includes(String(s.paymentStatus || '').toLowerCase())).length} pending · {selectedBranch ? selectedBranch.name : `All Branches (${warehouses.length})`}
+              {salesReturns.filter((r) => r.status === 'draft').length} return(s) ·{' '}
+              {sales.filter((s) => ['unpaid', 'pending', 'partially_paid', 'partial'].includes(String(s.paymentStatus || '').toLowerCase())).length} pending invoice(s)
             </Text>
-            <ScrollView style={{ maxHeight: 320 }}>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {salesReturns
+                .filter((r) => r.status === 'draft')
+                .map((r, idx) => (
+                  <View key={r._id || `ret-${idx}`} style={styles.choiceRow}>
+                    <Text style={styles.choiceTitle}>
+                      {r.returnNumber || `RT-${idx + 1}`} · {r.customer?.customerName || 'Return Case'}
+                    </Text>
+                    <Text style={styles.choiceSub}>
+                      {r.reason || 'Return / Exchange'} · {formatINR(r.grandTotal || 0)}
+                    </Text>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { marginTop: 8, paddingVertical: 8 }]}
+                      onPress={async () => {
+                        try {
+                          await businessOsService.resolveReturn(r._id);
+                          Alert.alert('Resolved', `${r.returnNumber || 'Return'} restocked & resolved.`);
+                          loadWorkspace();
+                        } catch (err) {
+                          Alert.alert('Failed', err?.response?.data?.message || err.message);
+                        }
+                      }}
+                    >
+                      <Text style={styles.primaryBtnText}>Mark return resolved</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
               {sales
-                .filter((s) => ['unpaid', 'pending', 'partial'].includes(String(s.paymentStatus || '').toLowerCase()))
+                .filter((s) => ['unpaid', 'pending', 'partially_paid', 'partial'].includes(String(s.paymentStatus || '').toLowerCase()))
                 .slice(0, 10)
                 .map((s, idx) => (
                   <View key={s._id || idx} style={styles.choiceRow}>
@@ -1230,13 +1370,9 @@ export default function BusinessOsShellScreen({ navigation }) {
                       style={[styles.primaryBtn, { marginTop: 8, paddingVertical: 8 }]}
                       onPress={async () => {
                         try {
-                          await billingService.createTransaction({
-                            type: 'credit',
+                          await businessOsService.resolveSalePayment(s._id, {
                             amount: Number(s.grandTotal ?? s.totalAmount ?? 0),
                             paymentMode: 'UPI',
-                            description: `Resolved case ${s.invoiceNumber || ''}`.trim(),
-                            referenceId: s._id,
-                            referenceType: 'sale',
                           });
                           Alert.alert('Resolved', `${s.invoiceNumber || 'Case'} marked resolved.`);
                           loadWorkspace();
@@ -1316,7 +1452,7 @@ export default function BusinessOsShellScreen({ navigation }) {
 
             <Text style={styles.inputLbl}>Type</Text>
             <View style={styles.chipRow}>
-              {['main', 'warehouse', 'retail'].map((tp) => (
+              {['main', 'branch', 'godown', 'store'].map((tp) => (
                 <TouchableOpacity
                   key={tp}
                   style={[styles.chip, brType === tp && styles.chipActive]}
@@ -1381,47 +1517,75 @@ export default function BusinessOsShellScreen({ navigation }) {
                 'Compare Branch Sales',
                 'Low Stock Summary',
                 'Draft a new batch broadcast',
+                'Khata Receivables',
               ].map((q) => (
                 <TouchableOpacity
                   key={q}
                   style={[styles.chip, aiPrompt === q && styles.chipActive]}
-                  onPress={() => setAiPrompt(q)}
+                  onPress={async () => {
+                    setAiPrompt(q);
+                    setAiLoading(true);
+                    try {
+                      const res = await businessOsService.askAiPartner(q, selectedBranch?._id || null);
+                      setAiReply(res);
+                    } finally {
+                      setAiLoading(false);
+                    }
+                  }}
                 >
                   <Text style={[styles.chipText, aiPrompt === q && styles.chipTextActive]}>{q}</Text>
                 </TouchableOpacity>
               ))}
             </View>
-            <TextInput
-              style={[styles.input, { marginTop: 10 }]}
-              value={aiPrompt}
-              onChangeText={setAiPrompt}
-              placeholder="Ask about branch sales, low stock, or broadcast..."
-            />
-            {!!aiPrompt.trim() && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                value={aiPrompt}
+                onChangeText={setAiPrompt}
+                placeholder="Ask about branch sales, low stock, or broadcast..."
+              />
+              <TouchableOpacity
+                style={[styles.primaryBtn, { marginTop: 0, paddingHorizontal: 14, justifyContent: 'center' }]}
+                disabled={aiLoading}
+                onPress={async () => {
+                  setAiLoading(true);
+                  try {
+                    const res = await businessOsService.askAiPartner(aiPrompt, selectedBranch?._id || null);
+                    setAiReply(res);
+                  } finally {
+                    setAiLoading(false);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>{aiLoading ? '...' : 'Ask'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {aiLoading ? (
+              <View style={{ paddingVertical: 18, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={TOKENS.forest} />
+              </View>
+            ) : !!aiReply && (
               <View style={[styles.choiceRow, { marginTop: 10, backgroundColor: TOKENS.mintSoft }]}>
-                <Text style={styles.choiceTitle}>Live Workspace Insight</Text>
-                <Text style={styles.choiceSub}>
-                  {aiPrompt.toLowerCase().includes('stock')
-                    ? `${products.filter((p) => Number(p.stock ?? p.currentStock ?? 0) <= Number(p.lowStockThreshold ?? 5)).length} of ${products.length} SKUs need restock review.`
-                    : aiPrompt.toLowerCase().includes('broadcast')
-                    ? `Ready to share ${products.length} live products from ${businessName} with Zero Commission: ${catalogUrl}`
-                    : `${sales.length} sales recorded across ${warehouses.length} branch(es) totaling ${formatINR(sales.reduce((a, s) => a + Number(s.grandTotal ?? s.totalAmount ?? 0), 0))}.`}
-                </Text>
+                <Text style={styles.choiceTitle}>{aiReply.headline || 'Live Workspace Insight'}</Text>
+                <Text style={styles.choiceSub}>{aiReply.answer}</Text>
               </View>
             )}
+
             <TouchableOpacity
               style={styles.primaryBtn}
               onPress={() => {
+                const target = aiReply?.recommendedRoute || 'BusinessAnalytics';
                 setAiModal(false);
                 if (aiPrompt.toLowerCase().includes('broadcast')) {
                   handleShareLink();
                 } else {
-                  navigation.navigate('BusinessAnalytics', { selectedBranch });
+                  navigation.navigate(target, { selectedBranch });
                 }
               }}
             >
               <Text style={styles.primaryBtnText}>
-                {aiPrompt.toLowerCase().includes('broadcast') ? 'Share Broadcast Draft' : 'View Live Analytics Insights'}
+                {aiPrompt.toLowerCase().includes('broadcast') ? 'Share Broadcast Draft' : 'Open Recommended View'}
               </Text>
             </TouchableOpacity>
           </View>

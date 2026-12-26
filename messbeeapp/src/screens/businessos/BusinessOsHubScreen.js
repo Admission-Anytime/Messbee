@@ -348,7 +348,7 @@ export default function BusinessOsHubScreen({ navigation }) {
             {[
               { title: 'Create Sales Invoice', sub: 'Generate GST bill for customer', icon: 'receipt-outline', route: 'CreateSalesInvoice' },
               { title: 'Create Purchase Bill', sub: 'Record inward supplier stock', icon: 'cart-outline', route: 'CreatePurchaseBill' },
-              { title: 'Add New Product', sub: 'Add item to Inventory Master', icon: 'cube-outline', route: 'AddProduct' },
+              { title: 'Add New Product', sub: 'Add item to Inventory Master', icon: 'cube-outline', route: 'BusinessProductForm' },
               { title: 'Adjust Stock', sub: 'Update warehouse stock levels', icon: 'construct-outline', route: 'StockAdjustment' },
             ].map((item) => (
               <TouchableOpacity

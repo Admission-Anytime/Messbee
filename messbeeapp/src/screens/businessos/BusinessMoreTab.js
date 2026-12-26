@@ -29,6 +29,13 @@ const MORE_APPS = [
   { key: 'automation', label: 'Automation & Feedback', sub: 'Pending customer follow-ups', icon: 'flash-outline', bg: '#ecfeff', color: '#0e7490' },
   { key: 'analytics', label: 'Business Analytics', sub: 'Payment mix & sales by location', icon: 'bar-chart-outline', bg: '#eef4ff', color: '#1d4ed8' },
   { key: 'customers', label: 'Active Network & Customers', sub: 'Contacts & pending follow-ups', icon: 'people-outline', bg: '#e8f3ee', color: '#0f3d2e' },
+  { key: 'network_workspace', label: 'MessBee Network (+ Create ID)', sub: 'GRN verification, FY ledger & B2B orders', icon: 'swap-horizontal-outline', bg: '#e8f3ee', color: '#0f3d2e' },
+  { key: 'purchase_workflow', label: 'Purchase & Restock Queue', sub: 'Supplier bills & low-stock restocking', icon: 'cart-outline', bg: '#fef7e6', color: '#b45309' },
+  { key: 'stock_audit', label: 'Stock Audit & Alerts', sub: 'Physical counts, low & out-of-stock', icon: 'clipboard-outline', bg: '#fef2f2', color: '#dc2626' },
+  { key: 'stock_transfers', label: 'Stock Transfers & Batches', sub: 'Inter-branch movement & expiry watch', icon: 'repeat-outline', bg: '#f5f3ff', color: '#6d28d9' },
+  { key: 'gst_tax', label: 'GST & Tax Compliance', sub: 'Output GST, Input ITC & net payable', icon: 'calculator-outline', bg: '#eef4ff', color: '#1d4ed8' },
+  { key: 'catalog_builder', label: 'Catalog & Quote Builder', sub: 'Pick SKUs & share direct storefront link', icon: 'pricetags-outline', bg: '#e8f3ee', color: '#0f3d2e' },
+  { key: 'network_masters', label: 'Categories & Partner Masters', sub: 'Manage categories & onboard partners', icon: 'folder-open-outline', bg: '#ecfeff', color: '#0f766e' },
 ];
 
 export default function BusinessMoreTab({

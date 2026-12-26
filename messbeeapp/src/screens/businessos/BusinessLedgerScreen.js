@@ -124,7 +124,7 @@ export default function BusinessLedgerScreen({ navigation }) {
       if (filter !== 'all' && t.type !== filter) return false;
       if (!q) return true;
       return (
-        String(t.description || '').toLowerCase().includes(q) ||
+        String(t.desc || t.description || '').toLowerCase().includes(q) ||
         String(t.paymentMode || '').toLowerCase().includes(q) ||
         String(t.referenceNumber || '').toLowerCase().includes(q)
       );
@@ -146,6 +146,7 @@ export default function BusinessLedgerScreen({ navigation }) {
         amount: Number(amount),
         paymentMode: mode,
         referenceNumber: refNo.trim(),
+        desc: desc.trim(),
         description: desc.trim(),
       });
       setModalVisible(false);
@@ -255,9 +256,9 @@ export default function BusinessLedgerScreen({ navigation }) {
                       />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.txTitle} numberOfLines={1}>{tx.description || 'Transaction'}</Text>
+                      <Text style={styles.txTitle} numberOfLines={1}>{tx.desc || tx.description || 'Transaction'}</Text>
                       <Text style={styles.txMeta}>
-                        {formatDate(tx.createdAt)} • {tx.paymentMode || 'Cash'}
+                        {formatDate(tx.date || tx.createdAt)} • {tx.paymentMode || 'Cash'}
                         {tx.referenceNumber ? ` • ${tx.referenceNumber}` : ''}
                       </Text>
                     </View>

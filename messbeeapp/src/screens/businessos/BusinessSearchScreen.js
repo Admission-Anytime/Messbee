@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  businessOsService,
   commerceService,
   customerService,
   purchaseService,
@@ -50,8 +51,17 @@ export default function BusinessSearchScreen({ navigation }) {
   const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (searchText = '') => {
     try {
+      const ws = await businessOsService.searchWorkspace(searchText);
+      if (ws) {
+        setProducts(Array.isArray(ws.products) ? ws.products : []);
+        setSales(Array.isArray(ws.sales) ? ws.sales : []);
+        setPurchases(Array.isArray(ws.purchases) ? ws.purchases : []);
+        setCustomers(Array.isArray(ws.customers) ? ws.customers : []);
+        setSuppliers(Array.isArray(ws.suppliers) ? ws.suppliers : []);
+        return;
+      }
       const [prods, sls, purs, custs, sups] = await Promise.all([
         commerceService.getProducts(),
         salesService.getSales('', 1, 30),
@@ -73,13 +83,16 @@ export default function BusinessSearchScreen({ navigation }) {
   }, []);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    const timer = setTimeout(() => {
+      loadAll(query);
+    }, query ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [loadAll, query]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    loadAll();
-  }, [loadAll]);
+    loadAll(query);
+  }, [loadAll, query]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();

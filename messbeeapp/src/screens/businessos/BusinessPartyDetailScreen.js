@@ -101,8 +101,8 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
 
       const filteredTxns = Array.isArray(allTxns)
         ? allTxns.filter((t) => {
-            const desc = String(t.description || '').toLowerCase();
-            const pName = String(party?.name || '').toLowerCase();
+            const desc = String(t.desc || t.description || '').toLowerCase();
+            const pName = String(party?.name || party?.customerName || party?.companyName || '').toLowerCase();
             return (pName && desc.includes(pName)) || (resolvedId && t.referenceId === resolvedId);
           })
         : [];
@@ -178,10 +178,10 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
   };
 
   const openEditModal = () => {
-    setEditName(party?.name || party?.companyName || '');
-    setEditPhone(party?.phone || '');
+    setEditName(party?.name || party?.customerName || party?.companyName || '');
+    setEditPhone(party?.phone || party?.mobile || '');
     setEditEmail(party?.email || '');
-    setEditGstin(party?.gstin || '');
+    setEditGstin(party?.gstin || party?.gstNumber || '');
     setEditAddress(party?.address || '');
     setEditErrors({});
     setEditModalVisible(true);
@@ -203,19 +203,37 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
 
     setSavingEdit(true);
     try {
-      const payload = {
-        name: editName.trim(),
-        phone: editPhone.trim(),
-        email: editEmail.trim(),
-        gstin: editGstin.trim().toUpperCase(),
-        address: editAddress.trim(),
-      };
+      const displayName = editName.trim();
+      const mobile = editPhone.trim();
+      const gstNumber = editGstin.trim().toUpperCase();
+      const payload = isCustomer
+        ? {
+            customerName: displayName,
+            mobile,
+            email: editEmail.trim(),
+            gstNumber,
+            address: editAddress.trim(),
+          }
+        : {
+            companyName: displayName,
+            contactPerson: displayName,
+            mobile,
+            email: editEmail.trim(),
+            gstNumber,
+            address: editAddress.trim(),
+          };
       const updated = isCustomer
         ? await customerService.updateCustomer(resolvedId, payload)
         : await supplierService.updateSupplier(resolvedId, payload);
-      setParty((prev) => ({ ...(prev || {}), ...(updated || payload) }));
+      setParty((prev) => ({
+        ...(prev || {}),
+        ...(updated || payload),
+        name: updated?.customerName || updated?.companyName || updated?.name || displayName,
+        phone: updated?.mobile || updated?.phone || mobile,
+        gstin: updated?.gstNumber || updated?.gstin || gstNumber,
+      }));
       setEditModalVisible(false);
-      Alert.alert('Updated', `${payload.name} details saved.`);
+      Alert.alert('Updated', `${displayName} details saved.`);
     } catch (err) {
       Alert.alert('Save Failed', err?.response?.data?.message || err.message || 'Could not update party.');
     } finally {
@@ -379,9 +397,9 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
                     style={[styles.billRow, idx === transactions.length - 1 && { borderBottomWidth: 0 }]}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.billNum}>{tx.description || 'Transaction'}</Text>
+                      <Text style={styles.billNum}>{tx.desc || tx.description || 'Transaction'}</Text>
                       <Text style={styles.billMeta}>
-                        {formatDate(tx.createdAt)} • {tx.paymentMode || 'Payment'}
+                        {formatDate(tx.date || tx.createdAt)} • {tx.paymentMode || 'Payment'}
                       </Text>
                     </View>
                     <Text
@@ -403,11 +421,11 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
             <View style={styles.listCard}>
               <View style={styles.detailRow}>
                 <Text style={styles.detailLbl}>Name</Text>
-                <Text style={styles.detailVal}>{party?.name || party?.companyName || '—'}</Text>
+                <Text style={styles.detailVal}>{party?.name || party?.customerName || party?.companyName || '—'}</Text>
               </View>
               <View style={styles.detailRow}>
                 <Text style={styles.detailLbl}>Phone</Text>
-                <Text style={styles.detailVal}>{party?.phone || '—'}</Text>
+                <Text style={styles.detailVal}>{party?.phone || party?.mobile || '—'}</Text>
               </View>
               <View style={styles.detailRow}>
                 <Text style={styles.detailLbl}>Email</Text>
@@ -415,7 +433,7 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
               </View>
               <View style={styles.detailRow}>
                 <Text style={styles.detailLbl}>GSTIN</Text>
-                <Text style={styles.detailVal}>{party?.gstin || '—'}</Text>
+                <Text style={styles.detailVal}>{party?.gstin || party?.gstNumber || '—'}</Text>
               </View>
               <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
                 <Text style={styles.detailLbl}>Address</Text>
