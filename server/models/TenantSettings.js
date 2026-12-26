@@ -101,6 +101,26 @@ const tenantSettingsSchema = new mongoose.Schema({
   metaCommerce: {
     catalogId: { type: String, default: '' },
     systemUserToken: { type: String, default: '' }
+  },
+  // Business OS Profile & Bank Details
+  businessName: { type: String, default: '' },
+  gstin: { type: String, default: '' },
+  phone: { type: String, default: '' },
+  email: { type: String, default: '' },
+  address: { type: String, default: '' },
+  bankDetails: {
+    upiId: { type: String, default: '' },
+    bankName: { type: String, default: '' },
+    accountNumber: { type: String, default: '' },
+    ifscCode: { type: String, default: '' }
+  },
+  // MessBee Network Profile
+  businessNetwork: {
+    networkId: { type: String, default: '', index: true },
+    handle: { type: String, default: '' },
+    tagline: { type: String, default: '' },
+    city: { type: String, default: '' },
+    isActive: { type: Boolean, default: true }
   }
 }, {
   timestamps: true

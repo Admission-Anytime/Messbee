@@ -8,9 +8,12 @@ const {
   getPayments,
   createPayment
 } = require('../controllers/commerceController');
+const { getCategories } = require('../controllers/categoryController');
 const { protect } = require('../middleware/auth');
 
 router.use(protect);
+
+router.get('/categories', getCategories);
 
 router.route('/products')
   .get(getProducts)

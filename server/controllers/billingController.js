@@ -7,17 +7,36 @@ const razorpayService = require('../services/razorpayService');
 // @access  Private
 exports.createTransaction = async (req, res, next) => {
   try {
-    const { desc, amount, status, wccAmount } = req.body;
+    const {
+      desc,
+      description,
+      amount,
+      status,
+      wccAmount,
+      type,
+      paymentMode,
+      referenceNumber,
+      referenceId,
+      referenceType,
+    } = req.body;
+    const resolvedDesc = (desc || description || 'Business transaction').trim();
+    const tenantId = req.user.tenantId || req.user._id;
 
     // Generate a unique transaction ID like TXN-49281948
     const transactionId = `TXN-${Math.floor(10000000 + Math.random() * 90000000)}`;
 
     const transaction = await Transaction.create({
       user: req.user.id,
+      tenantId,
       transactionId,
-      desc,
+      desc: resolvedDesc,
       amount,
-      status: status || 'Paid'
+      status: status || 'Paid',
+      type: type === 'debit' ? 'debit' : 'credit',
+      paymentMode: paymentMode || 'UPI',
+      referenceNumber: referenceNumber || '',
+      referenceId: referenceId || undefined,
+      referenceType: referenceType || undefined,
     });
 
     // SECURITY NOTE:
@@ -52,7 +71,10 @@ exports.createTransaction = async (req, res, next) => {
 // @access  Private
 exports.getTransactions = async (req, res, next) => {
   try {
-    const transactions = await Transaction.find({ user: req.user.id }).sort({ date: -1 });
+    const tenantId = req.user.tenantId || req.user._id;
+    const transactions = await Transaction.find({
+      $or: [{ user: req.user.id }, { tenantId }],
+    }).sort({ date: -1 });
 
     res.status(200).json({
       success: true,

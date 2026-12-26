@@ -23,7 +23,14 @@ const salesSchema = new mongoose.Schema({
   paidAmount: { type: Number, default: 0, min: 0 },
   balanceAmount: { type: Number, default: 0, min: 0 },
   paymentStatus: { type: String, enum: ['unpaid', 'partially_paid', 'paid'], default: 'unpaid' },
+  paymentMode: { type: String, default: 'Cash' },
   status: { type: String, enum: ['draft', 'posted', 'cancelled', 'partially_returned', 'returned'], default: 'posted' },
+  dispatchInfo: {
+    courier: { type: String, default: '' },
+    trackingNo: { type: String, default: '' },
+    vehicleNo: { type: String, default: '' },
+    dispatchedAt: { type: Date },
+  },
   pdfUrl: { type: String }, // To store generated invoice PDF
   notes: { type: String }
 }, { timestamps: true });
