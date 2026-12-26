@@ -1782,4 +1782,69 @@ export const batchService = {
   },
 };
 
+export const accountingService = {
+  getAccounts: async (params = {}) => {
+    const { data } = await api.get('/accounting/accounts', { params: { limit: 500, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createAccount: async (payload) => {
+    const { data } = await api.post('/accounting/accounts', payload);
+    return data?.data || data;
+  },
+
+  updateAccount: async (id, payload) => {
+    const { data } = await api.put(`/accounting/accounts/${id}`, payload);
+    return data?.data || data;
+  },
+
+  getVouchers: async (params = {}) => {
+    const { data } = await api.get('/accounting/vouchers', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createVoucher: async (payload) => {
+    const { data } = await api.post('/accounting/vouchers', payload);
+    return data?.data || data;
+  },
+
+  postVoucher: async (id) => {
+    const { data } = await api.post(`/accounting/vouchers/${id}/post`, {});
+    return data?.data || data;
+  },
+
+  cancelVoucher: async (id) => {
+    const { data } = await api.post(`/accounting/vouchers/${id}/cancel`, {});
+    return data?.data || data;
+  },
+
+  getLedger: async (params = {}) => {
+    const { data } = await api.get('/accounting/ledger', { params: { limit: 200, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  getTrialBalance: async (params = {}) => {
+    const { data } = await api.get('/accounting/reports/trial-balance', { params });
+    return data?.data || { rows: [], totalDebit: 0, totalCredit: 0, balanced: true };
+  },
+
+  getProfitAndLoss: async (params = {}) => {
+    const { data } = await api.get('/accounting/reports/profit-loss', { params });
+    return data?.data || { income: [], expenses: [], totalIncome: 0, totalExpenses: 0, netProfit: 0 };
+  },
+
+  getBalanceSheet: async (params = {}) => {
+    const { data } = await api.get('/accounting/reports/balance-sheet', { params });
+    return data?.data || {
+      assets: [],
+      liabilities: [],
+      equity: [],
+      totalAssets: 0,
+      totalLiabilities: 0,
+      totalEquity: 0,
+      balanced: true,
+    };
+  },
+};
+
 export default api;
