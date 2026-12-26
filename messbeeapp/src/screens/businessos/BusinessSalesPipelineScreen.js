@@ -164,6 +164,7 @@ export default function BusinessSalesPipelineScreen({ navigation }) {
         type: 'credit',
         amount: Number(collectAmount),
         paymentMode: collectMode,
+        desc: collectNote.trim(),
         description: collectNote.trim(),
         referenceId: collectSale._id || collectSale.id,
         referenceType: 'sale',

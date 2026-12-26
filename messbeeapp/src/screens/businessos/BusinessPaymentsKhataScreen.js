@@ -147,6 +147,7 @@ export default function BusinessPaymentsKhataScreen({ navigation }) {
         type: 'credit',
         amount: Number(amount),
         paymentMode: mode,
+        desc: `${partyName.trim()} — ${notes.trim()}`,
         description: `${partyName.trim()} — ${notes.trim()}`,
       });
       setCollectModal(false);
@@ -271,7 +272,7 @@ export default function BusinessPaymentsKhataScreen({ navigation }) {
               filteredTxns.slice(0, 25).map((tx, idx) => (
                 <View key={tx._id || idx} style={styles.row}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>{tx.description || 'Payment'}</Text>
+                    <Text style={styles.rowTitle} numberOfLines={1}>{tx.desc || tx.description || 'Payment'}</Text>
                     <Text style={styles.rowSub}>{tx.paymentMode || 'Cash'}</Text>
                   </View>
                   <Text style={[styles.txAmt, { color: tx.type === 'credit' ? TOKENS.forest : TOKENS.red }]}>

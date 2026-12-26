@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   authService,
+  businessOsService,
   commerceService,
   tenantSettingsService,
 } from '../../services/api';
@@ -41,13 +42,22 @@ export default function BusinessDirectCatalogScreen({ navigation }) {
 
   const loadCatalog = useCallback(async () => {
     try {
-      const [prods, settings, user] = await Promise.all([
-        commerceService.getProducts(),
-        tenantSettingsService.getSettings(),
-        authService.getCurrentUser(),
+      const [catalogRes, settings, user] = await Promise.all([
+        businessOsService.getDirectCatalog('all').catch(() => null),
+        tenantSettingsService.getSettings().catch(() => null),
+        authService.getCurrentUser().catch(() => null),
       ]);
+      const prods = Array.isArray(catalogRes?.products)
+        ? catalogRes.products
+        : await commerceService.getProducts().catch(() => []);
       setProducts(Array.isArray(prods) ? prods : []);
-      setBusinessName(settings?.businessName || user?.companyName || user?.name || 'MessBee Storefront');
+      setBusinessName(
+        catalogRes?.businessName ||
+          settings?.businessName ||
+          user?.companyName ||
+          user?.name ||
+          'MessBee Storefront'
+      );
     } catch (err) {
       console.warn('BusinessDirectCatalog load error:', err.message);
     } finally {

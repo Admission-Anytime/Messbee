@@ -208,12 +208,26 @@ export default function BusinessOrdersTab({
             <TouchableOpacity
               style={styles.fullBtn}
               onPress={() => {
+                setSelectedOrder(null);
+                navigation.navigate('BusinessBillDetail', {
+                  billType: selectedOrder?.type === 'sale' ? 'sale' : 'purchase',
+                  billId: selectedOrder?.raw?._id || selectedOrder?.id,
+                  billData: selectedOrder?.raw,
+                });
+              }}
+            >
+              <Text style={styles.fullBtnText}>Open Full Bill Details</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.subActionBtn, { marginTop: 8 }]}
+              onPress={() => {
                 const target = selectedOrder?.type === 'sale' ? 'BusinessSalesPipeline' : 'BusinessPurchaseWorkflow';
                 setSelectedOrder(null);
                 navigation.navigate(target);
               }}
             >
-              <Text style={styles.fullBtnText}>Open Full Pipeline</Text>
+              <Text style={styles.subActionText}>Open Full Pipeline</Text>
             </TouchableOpacity>
 
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>

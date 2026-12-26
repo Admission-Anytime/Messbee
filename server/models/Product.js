@@ -25,6 +25,7 @@ const productSchema = new mongoose.Schema({
   countryOfOrigin: String,
   mrp: { type: Number, min: 0 },
   wholesalePrice: { type: Number, min: 0 },
+  distributorPrice: { type: Number, min: 0 },
   preferredSupplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
   supplierSku: String,
   rackBin: String,

@@ -165,6 +165,7 @@ exports.createUser = async (req, res, next) => {
       name,
       email,
       role: finalRole,
+      permissions: Array.isArray(req.body.permissions) ? req.body.permissions : [],
       password,
       tenantId: tenantId, // Link agent to the admin's workspace
       isActive: true,
@@ -217,6 +218,10 @@ exports.updateUser = async (req, res, next) => {
     
     if (status) {
       updateData.isActive = status === 'Active';
+    }
+
+    if (Array.isArray(req.body.permissions)) {
+      updateData.permissions = req.body.permissions.map((p) => String(p));
     }
 
     const tenantId = req.user.tenantId || req.user.id;
