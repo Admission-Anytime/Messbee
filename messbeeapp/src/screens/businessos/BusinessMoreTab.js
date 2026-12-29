@@ -31,6 +31,7 @@ const MORE_APPS = [
   { key: 'customers', label: 'Active Network & Customers', sub: 'Contacts & pending follow-ups', icon: 'people-outline', bg: '#e8f3ee', color: '#0f3d2e' },
   { key: 'network_workspace', label: 'MessBee Network (+ Create ID)', sub: 'GRN verification, FY ledger & B2B orders', icon: 'swap-horizontal-outline', bg: '#e8f3ee', color: '#0f3d2e' },
   { key: 'purchase_workflow', label: 'Purchase & Restock Queue', sub: 'Supplier bills & low-stock restocking', icon: 'cart-outline', bg: '#fef7e6', color: '#b45309' },
+  { key: 'procurement', label: 'PO, GRN & Vendor Payables', sub: 'Purchase orders, GRN receiving, payments & returns', icon: 'briefcase-outline', bg: '#e8f3ee', color: '#0f3d2e' },
   { key: 'stock_audit', label: 'Stock Audit & Alerts', sub: 'Physical counts, low & out-of-stock', icon: 'clipboard-outline', bg: '#fef2f2', color: '#dc2626' },
   { key: 'stock_transfers', label: 'Stock Transfers & Batches', sub: 'Inter-branch movement & expiry watch', icon: 'repeat-outline', bg: '#f5f3ff', color: '#6d28d9' },
   { key: 'gst_tax', label: 'GST & Tax Compliance', sub: 'Output GST, Input ITC & net payable', icon: 'calculator-outline', bg: '#eef4ff', color: '#1d4ed8' },
