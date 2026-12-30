@@ -1782,6 +1782,65 @@ export const batchService = {
   },
 };
 
+export const purchaseWorkflowService = {
+  getPurchaseOrders: async (params = {}) => {
+    const { data } = await api.get('/purchase-workflow/orders', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createPurchaseOrder: async (payload) => {
+    const { data } = await api.post('/purchase-workflow/orders', payload);
+    return data?.data || data;
+  },
+
+  approvePurchaseOrder: async (id) => {
+    const { data } = await api.post(`/purchase-workflow/orders/${id}/approve`, {});
+    return data?.data || data;
+  },
+
+  cancelPurchaseOrder: async (id) => {
+    const { data } = await api.post(`/purchase-workflow/orders/${id}/cancel`, {});
+    return data?.data || data;
+  },
+
+  getGoodsReceipts: async (params = {}) => {
+    const { data } = await api.get('/purchase-workflow/receipts', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createGoodsReceipt: async (payload) => {
+    const { data } = await api.post('/purchase-workflow/receipts', payload);
+    return data?.data || data;
+  },
+
+  getSupplierOutstanding: async () => {
+    const { data } = await api.get('/purchase-workflow/suppliers/outstanding');
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  getSupplierPayments: async (params = {}) => {
+    const { data } = await api.get('/purchase-workflow/supplier-payments', {
+      params: { limit: 100, ...params },
+    });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createSupplierPayment: async (payload) => {
+    const { data } = await api.post('/purchase-workflow/supplier-payments', payload);
+    return data?.data || data;
+  },
+
+  getPurchaseReturns: async (params = {}) => {
+    const { data } = await api.get('/purchase-workflow/returns', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createPurchaseReturn: async (payload) => {
+    const { data } = await api.post('/purchase-workflow/returns', payload);
+    return data?.data || data;
+  },
+};
+
 export const accountingService = {
   getAccounts: async (params = {}) => {
     const { data } = await api.get('/accounting/accounts', { params: { limit: 500, ...params } });

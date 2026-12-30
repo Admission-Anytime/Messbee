@@ -457,6 +457,9 @@ export default function BusinessOsShellScreen({ navigation }) {
     if (key === 'purchase_workflow') {
       return navigation.navigate('BusinessPurchaseWorkflow');
     }
+    if (key === 'procurement') {
+      return navigation.navigate('BusinessProcurement');
+    }
     if (key === 'stock_audit') {
       return navigation.navigate('BusinessStockAudit');
     }
