@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - main
-      
+
   workflow_dispatch:
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          printf '%s\n' "$SERVER_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
           ssh -i ~/.ssh/deploy_key \
@@ -54,7 +54,7 @@ jobs:
 
           echo "Starting Messbee deployment..."
 
-          # Update deployment repository
+          # Update repository
           cd "$REPO"
 
           git fetch origin main
@@ -68,15 +68,25 @@ jobs:
           npm ci
           npm run build
 
-          # Deploy frontend files
+          # Verify frontend build
+          if [ ! -d "$REPO/client/dist" ]; then
+            echo "Frontend build failed: dist directory not found."
+            exit 1
+          fi
+
+          # Deploy frontend
           echo "Deploying frontend..."
+
+          mkdir -p "$FRONTEND"
 
           rsync -av --delete \
             --exclude='dist.zip' \
             "$REPO/client/dist/" "$FRONTEND/"
 
-          # Update backend source files
+          # Deploy backend source
           echo "Deploying backend..."
+
+          mkdir -p "$BACKEND"
 
           rsync -av \
             --exclude='.env' \
@@ -88,14 +98,14 @@ jobs:
             --exclude='auth_info_baileys/' \
             "$REPO/server/" "$BACKEND/"
 
-          # Install production dependencies
+          # Install backend production dependencies
           echo "Installing backend dependencies..."
 
           cd "$BACKEND"
 
           npm install --omit=dev --no-audit --no-fund
 
-          # Restart existing PM2 process
+          # Restart PM2 application
           echo "Restarting backend..."
 
           pm2 restart services-api --update-env
