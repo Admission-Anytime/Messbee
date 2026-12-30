@@ -466,6 +466,9 @@ export default function BusinessOsShellScreen({ navigation }) {
     if (key === 'gst_tax') {
       return navigation.navigate('BusinessTaxCompliance');
     }
+    if (key === 'accounting') {
+      return navigation.navigate('BusinessAccounting');
+    }
     if (key === 'catalog_builder') {
       return navigation.navigate('BusinessCatalogShare');
     }
