@@ -130,6 +130,8 @@ import BusinessAutomationFeedbackScreen from '../screens/businessos/BusinessAuto
 import BusinessNetworkWorkspaceScreen from '../screens/businessos/BusinessNetworkWorkspaceScreen';
 import BusinessQuickBillingScreen from '../screens/businessos/BusinessQuickBillingScreen';
 import BusinessProductFormScreen from '../screens/businessos/BusinessProductFormScreen';
+import BusinessAccountingScreen from '../screens/businessos/BusinessAccountingScreen';
+import BusinessProcurementScreen from '../screens/businessos/BusinessProcurementScreen';
 import DownloadReportScreen from '../screens/main/DownloadReportScreen';
 import { loadAuthToken, authService } from '../services/api';
 import { withMetaGuard } from '../components/MetaRouteGuard';
@@ -322,6 +324,8 @@ export default function RootNavigator() {
         <Stack.Screen name="BusinessNetworkWorkspace" component={BusinessNetworkWorkspaceScreen} />
         <Stack.Screen name="BusinessQuickBilling" component={BusinessQuickBillingScreen} />
         <Stack.Screen name="BusinessProductForm" component={BusinessProductFormScreen} />
+        <Stack.Screen name="BusinessAccounting" component={BusinessAccountingScreen} />
+        <Stack.Screen name="BusinessProcurement" component={BusinessProcurementScreen} />
         <Stack.Screen name="DownloadReport" component={DownloadReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
