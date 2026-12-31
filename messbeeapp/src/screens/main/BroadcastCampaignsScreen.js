@@ -624,7 +624,17 @@ export default function BroadcastCampaignsScreen({ navigation }) {
               : `Created by ${creatorName}`;
 
             return (
-              <View key={camp._id || camp.id || idx} style={styles.campaignCard}>
+              <TouchableOpacity
+                key={camp._id || camp.id || idx}
+                style={styles.campaignCard}
+                activeOpacity={0.85}
+                onPress={() =>
+                  navigation.navigate('CampaignDetail', {
+                    campaignId: camp._id || camp.id,
+                    campaign: camp,
+                  })
+                }
+              >
                 {/* Top Row */}
                 <View style={styles.cardTopRow}>
                   <View style={styles.cardIconBox}>
@@ -675,7 +685,7 @@ export default function BroadcastCampaignsScreen({ navigation }) {
                   </Text>
                   <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           })
         )}
@@ -1408,6 +1418,23 @@ export default function BroadcastCampaignsScreen({ navigation }) {
             <Text style={styles.optionsSheetTitle}>
               {selectedCampaign?.name || 'Campaign Options'}
             </Text>
+
+            <TouchableOpacity
+              style={styles.optionsItem}
+              onPress={() => {
+                const target = selectedCampaign;
+                setShowOptionsModal(false);
+                if (target) {
+                  navigation.navigate('CampaignDetail', {
+                    campaignId: target._id || target.id,
+                    campaign: target,
+                  });
+                }
+              }}
+            >
+              <Ionicons name="eye-outline" size={18} color="#0F172A" style={{ marginRight: 10 }} />
+              <Text style={styles.optionsItemText}>View Details & Queue</Text>
+            </TouchableOpacity>
 
             {['draft', 'scheduled', 'failed'].includes(String(selectedCampaign?.status || '').toLowerCase()) && (
               <TouchableOpacity

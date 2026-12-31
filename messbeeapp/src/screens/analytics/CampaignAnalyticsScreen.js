@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
+  Share,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -68,7 +70,9 @@ export default function CampaignAnalyticsScreen({ navigation }) {
           const dateStr = c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recent';
 
           return {
+            _id: c._id || c.id,
             id: c.campaignCode || `CMP-${1049 - index}`,
+            raw: c,
             name: c.name || `Campaign ${index + 1}`,
             status: c.status ? c.status.charAt(0).toUpperCase() + c.status.slice(1).toLowerCase() : 'Completed',
             category,
@@ -638,8 +642,14 @@ export default function CampaignAnalyticsScreen({ navigation }) {
                 <TouchableOpacity
                   style={styles.recipientsBtn}
                   onPress={() => {
+                    const camp = selectedCampaign;
                     setShowPerfModal(false);
-                    // Navigate to recipients / contacts if supported
+                    if (camp) {
+                      navigation.navigate('CampaignDetail', {
+                        campaignId: camp._id || camp.raw?._id || camp.id,
+                        campaign: camp.raw || camp,
+                      });
+                    }
                   }}
                   activeOpacity={0.8}
                 >
@@ -648,9 +658,27 @@ export default function CampaignAnalyticsScreen({ navigation }) {
 
                 <TouchableOpacity
                   style={styles.exportReportBtn}
-                  onPress={() => {
-                    // Export report action
-                    alert('Exporting campaign report...');
+                  onPress={async () => {
+                    if (!selectedCampaign) return;
+                    const s = selectedCampaign.stats || {};
+                    const report = [
+                      `MessBee Campaign Analytics Report`,
+                      `Campaign: ${selectedCampaign.name} (${selectedCampaign.id})`,
+                      `Status: ${selectedCampaign.status} | Category: ${selectedCampaign.category}`,
+                      `Sent On: ${selectedCampaign.sentOn} | Creator: ${selectedCampaign.creator}`,
+                      `Recipients: ${s.recipients ?? selectedCampaign.recipients ?? 0}`,
+                      `Sent: ${s.sent ?? 0} | Delivered: ${s.delivered ?? 0} (${s.deliveryRate ?? 0}%)`,
+                      `Read: ${s.read ?? 0} (${s.readRate ?? 0}%) | Failed: ${s.failed ?? 0}`,
+                      `Estimated Charges: ₹${s.totalCharges ?? 0}`,
+                    ].join('\n');
+                    try {
+                      await Share.share({
+                        title: `${selectedCampaign.name} Report`,
+                        message: report,
+                      });
+                    } catch (err) {
+                      Alert.alert('Export Failed', err?.message || 'Unable to share report.');
+                    }
                   }}
                   activeOpacity={0.8}
                 >

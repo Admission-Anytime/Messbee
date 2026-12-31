@@ -22,6 +22,7 @@ import AddLabelScreen from '../screens/main/AddLabelScreen';
 import AddContactScreen from '../screens/main/AddContactScreen';
 import TemplatesScreen from '../screens/main/TemplatesScreen';
 import BroadcastCampaignsScreen from '../screens/main/BroadcastCampaignsScreen';
+import CampaignDetailScreen from '../screens/main/CampaignDetailScreen';
 import SettingsScreen from '../screens/main/SettingsScreen';
 import ProfileScreen from '../screens/main/ProfileScreen';
 import BusinessProfileScreen from '../screens/main/BusinessProfileScreen';
@@ -100,6 +101,7 @@ import TeamManagementScreen from '../screens/main/TeamManagementScreen';
 import EntitiesBookingsScreen from '../screens/main/EntitiesBookingsScreen';
 import WorkspaceSettingsScreen from '../screens/main/WorkspaceSettingsScreen';
 import SubscriptionPlansScreen from '../screens/main/SubscriptionPlansScreen';
+import PlanBillingCenterScreen from '../screens/main/PlanBillingCenterScreen';
 import HelpSupportScreen from '../screens/main/HelpSupportScreen';
 import PrivacyPolicyScreen from '../screens/main/PrivacyPolicyScreen';
 import TermsConditionsScreen from '../screens/main/TermsConditionsScreen';
@@ -222,6 +224,7 @@ export default function RootNavigator() {
         <Stack.Screen name="StatusScreen" component={StatusScreen} />
         <Stack.Screen name="Templates" component={GuardedTemplatesScreen} />
         <Stack.Screen name="BroadcastCampaigns" component={GuardedBroadcastCampaignsScreen} />
+        <Stack.Screen name="CampaignDetail" component={CampaignDetailScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
@@ -294,6 +297,7 @@ export default function RootNavigator() {
         <Stack.Screen name="EntitiesBookings" component={EntitiesBookingsScreen} />
         <Stack.Screen name="WorkspaceSettings" component={WorkspaceSettingsScreen} />
         <Stack.Screen name="SubscriptionPlans" component={SubscriptionPlansScreen} />
+        <Stack.Screen name="PlanBillingCenter" component={PlanBillingCenterScreen} />
         <Stack.Screen name="HelpSupport" component={HelpSupportScreen} />
         <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
         <Stack.Screen name="TermsConditions" component={TermsConditionsScreen} />
