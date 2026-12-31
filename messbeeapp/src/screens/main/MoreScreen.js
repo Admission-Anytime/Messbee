@@ -162,10 +162,10 @@ const MORE_TILES = [
   },
   {
     id: 'subscription_plans',
-    title: 'Plans & Upgrade',
-    subtitle: 'Manage subscription & pricing',
+    title: 'Plans & Billing Center',
+    subtitle: 'Active plan, WCC credits, GST & invoices',
     icon: 'ribbon-outline',
-    route: 'SubscriptionPlans',
+    route: 'PlanBillingCenter',
   },
   {
     id: 'help_support',

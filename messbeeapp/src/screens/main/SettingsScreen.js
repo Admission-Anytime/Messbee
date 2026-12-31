@@ -44,6 +44,12 @@ const SECTIONS = [
         subtitle: 'Manage credits, invoices and plans',
         icon: 'receipt-outline',
       },
+      {
+        id: 'plan_billing_center',
+        title: 'Plan, WCC Credits & GST',
+        subtitle: 'Active quota, wallet top-up, tax ID & history',
+        icon: 'ribbon-outline',
+      },
     ],
   },
   {
@@ -197,6 +203,8 @@ export default function SettingsScreen({ navigation }) {
       navigation.navigate('TeamManagement');
     } else if (item.id === 'billing_invoices') {
       navigation.navigate('BillingInvoices');
+    } else if (item.id === 'plan_billing_center') {
+      navigation.navigate('PlanBillingCenter');
     } else if (item.id === 'whatsapp_config') {
       navigation.navigate('WhatsAppConfig');
     } else if (item.id === 'phone_mgmt') {
