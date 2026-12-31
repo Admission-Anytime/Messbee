@@ -662,6 +662,11 @@ export const campaignService = {
     return response.data?.data || response.data;
   },
 
+  getCampaignQueuePage: async (id, params = {}) => {
+    const response = await api.get(`/campaigns/${id}/queue`, { params });
+    return response.data;
+  },
+
   deleteCampaign: async (id) => {
     const response = await api.delete(`/campaigns/${id}`);
     return response.data;
@@ -1212,6 +1217,16 @@ export const billingService = {
     const { data } = await api.post('/billing/razorpay/create-order', orderData);
     return data?.data || data;
   },
+
+  getOrderStatus: async (orderId) => {
+    const { data } = await api.post('/billing/razorpay/order-status', { orderId });
+    return data?.data || data;
+  },
+
+  reconcilePayment: async (payload) => {
+    const { data } = await api.post('/billing/razorpay/reconcile', payload);
+    return data?.data || data;
+  },
 };
 
 // ==================== SALES & INVOICES SERVICE (Real DB / API) ====================
@@ -1515,6 +1530,15 @@ export const teamService = {
   contactSales: async (inquiryData) => {
     const { data } = await api.post('/users/contact-sales', inquiryData);
     return data?.data || data;
+  },
+
+  getSalesInquiries: async () => {
+    try {
+      const { data } = await api.get('/users/contact-sales');
+      return data?.data || (Array.isArray(data) ? data : []);
+    } catch (err) {
+      return [];
+    }
   },
 };
 

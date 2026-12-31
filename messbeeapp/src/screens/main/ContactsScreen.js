@@ -12,11 +12,95 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 import { contactService, labelService, chatService } from '../../services/api';
+import { isValidPhone } from '../../utils/validation';
+
+const CRM_FIELD_OPTIONS = [
+  { key: 'fullName', label: 'Full Name' },
+  { key: 'phone', label: 'WhatsApp / Phone' },
+  { key: 'firstName', label: 'First Name' },
+  { key: 'lastName', label: 'Last Name' },
+  { key: 'email', label: 'Email' },
+  { key: 'company', label: 'Company' },
+  { key: 'city', label: 'City' },
+  { key: 'country', label: 'Country' },
+  { key: 'address', label: 'Address' },
+  { key: 'labels', label: 'Labels' },
+  { key: 'status', label: 'Status' },
+  { key: 'skip', label: 'Skip Column' },
+];
+
+const parseCsvLine = (line) => {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+};
+
+const guessFieldKey = (header) => {
+  const norm = String(header || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (['whatsapp', 'whatsappnumber', 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contactnumber', 'cell'].includes(norm)) {
+    return 'phone';
+  }
+  if (['name', 'fullname', 'contactname'].includes(norm)) return 'fullName';
+  if (['firstname', 'fname'].includes(norm)) return 'firstName';
+  if (['lastname', 'lname'].includes(norm)) return 'lastName';
+  if (['email', 'emailaddress', 'mail'].includes(norm)) return 'email';
+  if (['company', 'companyname', 'organization', 'organisation', 'org'].includes(norm)) return 'company';
+  if (['city', 'town', 'district'].includes(norm)) return 'city';
+  if (['country', 'nation', 'countrycode'].includes(norm)) return 'country';
+  if (['address', 'fulladdress', 'streetaddress'].includes(norm)) return 'address';
+  if (['labels', 'label', 'tags', 'tag'].includes(norm)) return 'labels';
+  if (['status', 'contactstatus'].includes(norm)) return 'status';
+  return 'skip';
+};
+
+const parseCsvContent = (csvText) => {
+  const cleaned = String(csvText || '').replace(/^\uFEFF/, '');
+  const rawLines = cleaned.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (rawLines.length < 2) {
+    return { headers: [], rows: [], initialMapping: {} };
+  }
+  const headers = parseCsvLine(rawLines[0]).filter(Boolean);
+  const initialMapping = {};
+  headers.forEach((h) => {
+    initialMapping[h] = guessFieldKey(h);
+  });
+  const rows = [];
+  for (let i = 1; i < rawLines.length; i++) {
+    const vals = parseCsvLine(rawLines[i]);
+    if (vals.every((v) => !v)) continue;
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = vals[idx] || '';
+    });
+    rows.push(obj);
+  }
+  return { headers, rows, initialMapping };
+};
 
 const FILTER_TABS = ['All Contacts', 'Active', 'Inactive', 'Blocked'];
 
@@ -33,6 +117,14 @@ export default function ContactsScreen({ navigation }) {
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importStep, setImportStep] = useState(1);
+  const [selectedCsvFile, setSelectedCsvFile] = useState(null);
+  const [csvHeaders, setCsvHeaders] = useState([]);
+  const [csvRows, setCsvRows] = useState([]);
+  const [fieldMapping, setFieldMapping] = useState({});
+  const [activeMappingCol, setActiveMappingCol] = useState(null);
+  const [importingCsv, setImportingCsv] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const [importError, setImportError] = useState('');
   const [selectedContactAction, setSelectedContactAction] = useState(null);
 
   // Filters State
@@ -185,11 +277,162 @@ export default function ContactsScreen({ navigation }) {
     ]);
   };
 
-  const handleImportSuccess = () => {
-    setShowImportModal(false);
+  const resetImportWizard = () => {
     setImportStep(1);
-    Alert.alert('Success', '1 contact successfully imported!');
-    loadContacts();
+    setSelectedCsvFile(null);
+    setCsvHeaders([]);
+    setCsvRows([]);
+    setFieldMapping({});
+    setActiveMappingCol(null);
+    setImportingCsv(false);
+    setImportResult(null);
+    setImportError('');
+  };
+
+  const closeImportModal = () => {
+    setShowImportModal(false);
+    resetImportWizard();
+  };
+
+  const handleShareSampleCsv = async () => {
+    const csvSample = [
+      'Name,WhatsApp Number,Email,Company,City,Country,Labels',
+      'Aarav Sharma,+919876543210,aarav@example.com,Sharma Traders,Mumbai,India,VIP',
+      'Priya Verma,+919810452881,priya@example.com,Verma Retail,Delhi,India,Retail',
+    ].join('\n');
+    try {
+      await Share.share({
+        title: 'massbee_contacts_template.csv',
+        message: csvSample,
+      });
+    } catch (err) {
+      Alert.alert('Template Share Failed', err?.message || 'Could not share CSV template.');
+    }
+  };
+
+  const handlePickCsvFile = async () => {
+    setImportError('');
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'application/csv', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled) return;
+      const asset = res.assets && res.assets[0];
+      if (!asset?.uri) return;
+
+      const fileName = asset.name || 'contacts.csv';
+      if (!fileName.toLowerCase().endsWith('.csv') && !String(asset.mimeType || '').includes('csv')) {
+        Alert.alert('Unsupported File', 'Please select a valid .csv file for contact import.');
+        return;
+      }
+      if (asset.size && asset.size > 10 * 1024 * 1024) {
+        Alert.alert('File Too Large', 'CSV file must be 10 MB or smaller.');
+        return;
+      }
+
+      const rawText = await fetch(asset.uri).then((r) => r.text());
+      const { headers, rows, initialMapping } = parseCsvContent(rawText);
+      if (headers.length === 0 || rows.length === 0) {
+        Alert.alert('Empty CSV', 'No header row and contact rows were found in the selected file.');
+        return;
+      }
+
+      setSelectedCsvFile(asset);
+      setCsvHeaders(headers);
+      setCsvRows(rows);
+      setFieldMapping(initialMapping);
+      setImportResult(null);
+      setImportStep(2);
+    } catch (err) {
+      Alert.alert('File Read Error', err?.message || 'Could not read the selected CSV file.');
+    }
+  };
+
+  const mappedSummary = useMemo(() => {
+    const mappedValues = Object.values(fieldMapping);
+    const hasPhone = mappedValues.includes('phone');
+    const hasName =
+      mappedValues.includes('fullName') ||
+      mappedValues.includes('firstName') ||
+      mappedValues.includes('lastName');
+
+    const getVal = (row, key) => {
+      const col = Object.keys(fieldMapping).find((h) => fieldMapping[h] === key);
+      return col ? String(row[col] || '').trim() : '';
+    };
+
+    const existingPhones = new Set(
+      contacts.map((c) => String(c.whatsapp || c.phone || '').replace(/\D/g, '').slice(-10)).filter(Boolean)
+    );
+
+    let duplicateCount = 0;
+    let invalidCount = 0;
+    const previewItems = csvRows.slice(0, 12).map((row, idx) => {
+      const fullName =
+        getVal(row, 'fullName') ||
+        [getVal(row, 'firstName'), getVal(row, 'lastName')].filter(Boolean).join(' ') ||
+        'Unnamed';
+      const phone = getVal(row, 'phone');
+      const email = getVal(row, 'email');
+      const validPhone = isValidPhone(phone);
+      const last10 = String(phone || '').replace(/\D/g, '').slice(-10);
+      const isDuplicate = last10.length >= 10 && existingPhones.has(last10);
+      if (!validPhone) invalidCount++;
+      if (isDuplicate) duplicateCount++;
+
+      return {
+        key: `row-${idx}`,
+        name: fullName,
+        phone: phone || 'Missing phone',
+        email,
+        valid: validPhone && fullName !== 'Unnamed',
+        isDuplicate,
+      };
+    });
+
+    return { hasPhone, hasName, previewItems, duplicateCount, invalidCount };
+  }, [fieldMapping, csvRows, contacts]);
+
+  const handleSubmitCsvImport = async () => {
+    if (!selectedCsvFile?.uri) {
+      Alert.alert('No File', 'Please pick a CSV file first.');
+      return;
+    }
+    if (!mappedSummary.hasName || !mappedSummary.hasPhone) {
+      Alert.alert(
+        'Column Mapping Required',
+        'Please map at least one Name column and one WhatsApp / Phone column before importing.'
+      );
+      return;
+    }
+
+    setImportingCsv(true);
+    setImportError('');
+    try {
+      const formData = new FormData();
+      formData.append('file', {
+        uri: selectedCsvFile.uri,
+        name: selectedCsvFile.name || 'contacts.csv',
+        type: selectedCsvFile.mimeType || 'text/csv',
+      });
+      formData.append('fieldMapping', JSON.stringify(fieldMapping));
+
+      const result = await contactService.importContacts(formData);
+      setImportResult(result);
+      setImportStep(3);
+      await loadContacts();
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Failed to import contacts.';
+      setImportError(msg);
+      Alert.alert('Import Failed', msg);
+    } finally {
+      setImportingCsv(false);
+    }
   };
 
   const renderContactItem = ({ item }) => {
@@ -372,12 +615,12 @@ export default function ContactsScreen({ navigation }) {
         }
       />
 
-      {/* ================= IMPORT CONTACTS MODAL (Image 1 Screen 2 & 3) ================= */}
+      {/* ================= IMPORT CONTACTS WIZARD ================= */}
       <Modal
         visible={showImportModal}
         animationType="slide"
         transparent={false}
-        onRequestClose={() => setShowImportModal(false)}
+        onRequestClose={closeImportModal}
       >
         <SafeAreaView style={styles.modalFullContainer}>
           <StatusBar style="dark" />
@@ -386,16 +629,19 @@ export default function ContactsScreen({ navigation }) {
           <View style={styles.importHeader}>
             <TouchableOpacity
               onPress={() => {
-                if (importStep > 1) setImportStep(importStep - 1);
-                else setShowImportModal(false);
+                if (importStep === 2) setImportStep(1);
+                else closeImportModal();
               }}
               style={styles.backBtn}
+              disabled={importingCsv}
             >
               <Ionicons name="chevron-back" size={24} color="#0F172A" />
             </TouchableOpacity>
 
-            <Text style={styles.importHeaderTitle}>Import Contacts</Text>
-            <View style={{ width: 36 }} />
+            <Text style={styles.importHeaderTitle}>Import Contacts (CSV)</Text>
+            <TouchableOpacity onPress={closeImportModal} style={styles.backBtn} disabled={importingCsv}>
+              <Ionicons name="close" size={20} color="#64748B" />
+            </TouchableOpacity>
           </View>
 
           {/* Stepper Indicators */}
@@ -418,112 +664,264 @@ export default function ContactsScreen({ navigation }) {
           </View>
 
           <ScrollView contentContainerStyle={styles.importScrollContent}>
-            {/* STEP 1: UPLOAD */}
+            {/* STEP 1: PICK CSV FILE */}
             {importStep === 1 && (
               <>
                 <View style={styles.uploadCard}>
                   <View style={styles.uploadIconCircle}>
                     <Ionicons name="cloud-upload-outline" size={28} color="#00875A" />
                   </View>
-                  <Text style={styles.uploadTitle}>Upload your contact file</Text>
-                  <Text style={styles.uploadSubtitle}>Select a CSV or XLSX file up to 10 MB.</Text>
+                  <Text style={styles.uploadTitle}>Upload your CSV contact file</Text>
+                  <Text style={styles.uploadSubtitle}>Select a .csv file up to 10 MB with headers.</Text>
 
                   <TouchableOpacity
                     style={styles.selectFileBtn}
-                    onPress={() => setImportStep(2)}
+                    onPress={handlePickCsvFile}
                     activeOpacity={0.85}
                   >
-                    <Text style={styles.selectFileBtnText}>Select CSV or XLSX File</Text>
+                    <Text style={styles.selectFileBtnText}>Select CSV File</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.downloadTemplateLink}
-                    onPress={() => Alert.alert('Sample Downloaded', 'massbee_contacts_template.csv saved')}
+                    onPress={handleShareSampleCsv}
                   >
-                    <Text style={styles.downloadTemplateText}>Download Sample Template</Text>
+                    <Text style={styles.downloadTemplateText}>Share / Save Sample CSV Template</Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* Before you import Box */}
                 <View style={styles.beforeImportBox}>
                   <Text style={styles.beforeImportTitle}>Before you import</Text>
                   <Text style={styles.beforeImportText}>
-                    Include Name and WhatsApp Number columns. Phone numbers should include a country code.
+                    Include Name and WhatsApp Number columns. Phone numbers should include a country code (minimum 10 digits). Existing numbers will be updated safely.
                   </Text>
                 </View>
               </>
             )}
 
-            {/* STEP 2: PREVIEW CONTACTS */}
+            {/* STEP 2: MAP COLUMNS & PREVIEW ROWS */}
             {importStep === 2 && (
               <>
-                {/* File Ready Pill Banner */}
                 <View style={styles.fileReadyBanner}>
-                  <Ionicons name="checkmark" size={16} color="#00875A" style={{ marginRight: 8 }} />
+                  <Ionicons name="document-text-outline" size={18} color="#00875A" style={{ marginRight: 8 }} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.fileReadyName}>massbee-contacts.csv</Text>
-                    <Text style={styles.fileReadyMeta}>3 Contacts • Ready to preview</Text>
+                    <Text style={styles.fileReadyName} numberOfLines={1}>
+                      {selectedCsvFile?.name || 'contacts.csv'}
+                    </Text>
+                    <Text style={styles.fileReadyMeta}>
+                      {csvRows.length} rows • {csvHeaders.length} columns
+                    </Text>
                   </View>
+                  <TouchableOpacity onPress={handlePickCsvFile}>
+                    <Text style={styles.changeFileLink}>Change</Text>
+                  </TouchableOpacity>
                 </View>
 
-                <Text style={styles.previewSectionTitle}>Preview contacts</Text>
+                <Text style={styles.previewSectionTitle}>Map CSV Columns</Text>
+                {csvHeaders.map((header) => {
+                  const mappedKey = fieldMapping[header] || 'skip';
+                  const mappedOption = CRM_FIELD_OPTIONS.find((o) => o.key === mappedKey);
+                  const isOpen = activeMappingCol === header;
+                  return (
+                    <View key={header} style={styles.mappingBlock}>
+                      <TouchableOpacity
+                        style={styles.mappingRow}
+                        onPress={() => setActiveMappingCol(isOpen ? null : header)}
+                        activeOpacity={0.8}
+                      >
+                        <View style={{ flex: 1, marginRight: 10 }}>
+                          <Text style={styles.mappingHeaderLabel} numberOfLines={1}>
+                            {header}
+                          </Text>
+                          <Text style={styles.mappingSampleVal} numberOfLines={1}>
+                            Sample: {csvRows[0]?.[header] || '—'}
+                          </Text>
+                        </View>
+                        <View style={[styles.mappingPill, mappedKey === 'skip' && styles.mappingPillSkipped]}>
+                          <Text
+                            style={[
+                              styles.mappingPillText,
+                              mappedKey === 'skip' && styles.mappingPillTextSkipped,
+                            ]}
+                          >
+                            {mappedOption?.label || mappedKey}
+                          </Text>
+                          <Ionicons
+                            name={isOpen ? 'chevron-up' : 'chevron-down'}
+                            size={14}
+                            color={mappedKey === 'skip' ? '#64748B' : '#00875A'}
+                            style={{ marginLeft: 4 }}
+                          />
+                        </View>
+                      </TouchableOpacity>
 
-                {/* Contact Preview Item 1 */}
-                <View style={styles.previewCard}>
-                  <View style={styles.previewAvatar}>
-                    <Text style={styles.previewAvatarText}>SY</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.previewName}>Sumit yadav</Text>
-                    <Text style={styles.previewPhone}>+917697215393 • Asia</Text>
-                    <Text style={styles.previewEmail}>sy@test.com</Text>
-                  </View>
-                  <View style={styles.validBadge}>
-                    <Text style={styles.validBadgeText}>Valid</Text>
-                  </View>
-                </View>
+                      {isOpen && (
+                        <View style={styles.mappingChipsWrap}>
+                          {CRM_FIELD_OPTIONS.map((opt) => {
+                            const selected = mappedKey === opt.key;
+                            return (
+                              <TouchableOpacity
+                                key={opt.key}
+                                style={[styles.mappingChoiceChip, selected && styles.mappingChoiceChipActive]}
+                                onPress={() => {
+                                  setFieldMapping((prev) => ({ ...prev, [header]: opt.key }));
+                                  setActiveMappingCol(null);
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.mappingChoiceText,
+                                    selected && styles.mappingChoiceTextActive,
+                                  ]}
+                                >
+                                  {opt.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
 
-                {/* Contact Preview Item 2 */}
-                <View style={styles.previewCard}>
-                  <View style={styles.previewAvatar}>
-                    <Text style={styles.previewAvatarText}>PV</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.previewName}>Priya Verma</Text>
-                    <Text style={styles.previewPhone}>+919810452881</Text>
-                    <Text style={styles.previewEmail}>priya@example.com</Text>
-                  </View>
-                  <View style={styles.validBadge}>
-                    <Text style={styles.validBadgeText}>Valid</Text>
-                  </View>
-                </View>
+                <Text style={[styles.previewSectionTitle, { marginTop: 14 }]}>
+                  Preview Contacts ({Math.min(csvRows.length, 12)} of {csvRows.length})
+                </Text>
 
-                {/* Duplicate Warning */}
-                <View style={styles.duplicateWarningBox}>
-                  <Text style={styles.duplicateWarningText}>
-                    1 duplicate detected. Existing contacts will be skipped.
-                  </Text>
-                </View>
+                {mappedSummary.previewItems.map((item) => {
+                  const initials = String(item.name || 'U').slice(0, 2).toUpperCase();
+                  return (
+                    <View key={item.key} style={styles.previewCard}>
+                      <View style={styles.previewAvatar}>
+                        <Text style={styles.previewAvatarText}>{initials}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.previewName} numberOfLines={1}>{item.name}</Text>
+                        <Text style={styles.previewPhone} numberOfLines={1}>{item.phone}</Text>
+                        {!!item.email && (
+                          <Text style={styles.previewEmail} numberOfLines={1}>{item.email}</Text>
+                        )}
+                      </View>
+                      <View
+                        style={[
+                          styles.validBadge,
+                          !item.valid && { borderColor: '#EF4444', backgroundColor: '#FEF2F2' },
+                        ]}
+                      >
+                        <Text style={[styles.validBadgeText, !item.valid && { color: '#DC2626' }]}>
+                          {!item.valid ? 'Invalid' : item.isDuplicate ? 'Update' : 'Valid'}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
 
-                {/* Bottom Buttons */}
+                {(mappedSummary.duplicateCount > 0 || mappedSummary.invalidCount > 0) && (
+                  <View style={styles.duplicateWarningBox}>
+                    <Text style={styles.duplicateWarningText}>
+                      {mappedSummary.duplicateCount > 0
+                        ? `${mappedSummary.duplicateCount} matching existing number(s) in preview will be updated. `
+                        : ''}
+                      {mappedSummary.invalidCount > 0
+                        ? `${mappedSummary.invalidCount} preview row(s) have invalid or missing numbers and may fail validation.`
+                        : ''}
+                    </Text>
+                  </View>
+                )}
+
+                {!!importError && (
+                  <View style={styles.importErrorBox}>
+                    <Text style={styles.importErrorText}>{importError}</Text>
+                  </View>
+                )}
+
                 <View style={styles.step2ActionsRow}>
                   <TouchableOpacity
                     style={styles.cancelStepBtn}
                     onPress={() => setImportStep(1)}
+                    disabled={importingCsv}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.cancelStepBtnText}>Cancel</Text>
+                    <Text style={styles.cancelStepBtnText}>Back</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={styles.importConfirmBtn}
-                    onPress={handleImportSuccess}
+                    style={[styles.importConfirmBtn, importingCsv && { opacity: 0.7 }]}
+                    onPress={handleSubmitCsvImport}
+                    disabled={importingCsv}
                     activeOpacity={0.85}
                   >
-                    <Text style={styles.importConfirmBtnText}>Import 1 Contact</Text>
+                    {importingCsv ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.importConfirmBtnText}>
+                        Import {csvRows.length} {csvRows.length === 1 ? 'Contact' : 'Contacts'}
+                      </Text>
+                    )}
                   </TouchableOpacity>
                 </View>
               </>
+            )}
+
+            {/* STEP 3: IMPORT RESULT SUMMARY */}
+            {importStep === 3 && (
+              <View style={styles.resultContainer}>
+                <View style={styles.resultIconCircle}>
+                  <Ionicons
+                    name={(importResult?.successful ?? 0) > 0 ? 'checkmark-circle' : 'alert-circle'}
+                    size={42}
+                    color={(importResult?.successful ?? 0) > 0 ? '#00875A' : '#D97706'}
+                  />
+                </View>
+                <Text style={styles.resultTitle}>Import Complete</Text>
+                <Text style={styles.resultSubtitle}>
+                  {importResult?.message || 'Contacts processed by server.'}
+                </Text>
+
+                <View style={styles.resultStatsRow}>
+                  <View style={styles.resultStatBox}>
+                    <Text style={styles.resultStatVal}>{importResult?.total ?? 0}</Text>
+                    <Text style={styles.resultStatLbl}>Total Rows</Text>
+                  </View>
+                  <View style={styles.resultStatBox}>
+                    <Text style={[styles.resultStatVal, { color: '#00875A' }]}>
+                      {importResult?.successful ?? 0}
+                    </Text>
+                    <Text style={styles.resultStatLbl}>Imported</Text>
+                  </View>
+                  <View style={styles.resultStatBox}>
+                    <Text style={[styles.resultStatVal, { color: '#DC2626' }]}>
+                      {importResult?.failed ?? 0}
+                    </Text>
+                    <Text style={styles.resultStatLbl}>Failed</Text>
+                  </View>
+                </View>
+
+                {Array.isArray(importResult?.failedRows) && importResult.failedRows.length > 0 && (
+                  <View style={styles.failedListBox}>
+                    <Text style={styles.failedListTitle}>
+                      Failed Rows ({importResult.failedRows.length})
+                    </Text>
+                    {importResult.failedRows.slice(0, 20).map((f, idx) => (
+                      <View key={`fail-${idx}`} style={styles.failedRowItem}>
+                        <Text style={styles.failedRowName}>
+                          Row {f.row}: {f.name || 'Unknown'}
+                        </Text>
+                        <Text style={styles.failedRowReason}>{f.reason}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  style={styles.doneFullBtn}
+                  onPress={closeImportModal}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.importConfirmBtnText}>Done</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </ScrollView>
         </SafeAreaView>
@@ -1355,5 +1753,189 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  changeFileLink: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#00875A',
+    paddingHorizontal: 6,
+  },
+  mappingBlock: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  mappingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  mappingHeaderLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  mappingSampleVal: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  mappingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  mappingPillSkipped: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+  },
+  mappingPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#00875A',
+  },
+  mappingPillTextSkipped: {
+    color: '#64748B',
+  },
+  mappingChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    padding: 10,
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  mappingChoiceChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  mappingChoiceChipActive: {
+    backgroundColor: '#00875A',
+    borderColor: '#00875A',
+  },
+  mappingChoiceText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  mappingChoiceTextActive: {
+    color: '#FFFFFF',
+  },
+  importErrorBox: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    marginBottom: 12,
+  },
+  importErrorText: {
+    fontSize: 12,
+    color: '#DC2626',
+    fontWeight: '600',
+  },
+  resultContainer: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  resultIconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#ECFDF5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  resultTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  resultSubtitle: {
+    fontSize: 13,
+    color: '#475569',
+    textAlign: 'center',
+    marginBottom: 18,
+  },
+  resultStatsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginBottom: 18,
+  },
+  resultStatBox: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  resultStatVal: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  resultStatLbl: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  failedListBox: {
+    width: '100%',
+    backgroundColor: '#FEF2F2',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    marginBottom: 16,
+  },
+  failedListTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#B91C1C',
+    marginBottom: 8,
+  },
+  failedRowItem: {
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#FEE2E2',
+  },
+  failedRowName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  failedRowReason: {
+    fontSize: 11.5,
+    color: '#DC2626',
+    marginTop: 1,
+  },
+  doneFullBtn: {
+    width: '100%',
+    backgroundColor: '#00875A',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
