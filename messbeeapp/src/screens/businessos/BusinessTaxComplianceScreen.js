@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   purchaseService,
@@ -40,6 +41,7 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('output'); // 'output' | 'input'
+  const [period, setPeriod] = useState('all'); // 'month' | 'prev_month' | 'all'
 
   const [gstin, setGstin] = useState('');
   const [businessName, setBusinessName] = useState('MessBee Business');
@@ -50,8 +52,8 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
     try {
       const [settings, sls, purs] = await Promise.all([
         tenantSettingsService.getSettings(),
-        salesService.getSales('', 1, 50),
-        purchaseService.getPurchases(1, 50),
+        salesService.getSales('', 1, 100),
+        purchaseService.getPurchases(1, 100),
       ]);
       setGstin(settings?.gstin || settings?.gstNumber || '');
       setBusinessName(settings?.businessName || 'MessBee Business');
@@ -65,35 +67,109 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
     }
   }, []);
 
-  useEffect(() => {
-    loadTax();
-  }, [loadTax]);
+  useFocusEffect(
+    useCallback(() => {
+      loadTax();
+    }, [loadTax])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadTax();
   }, [loadTax]);
 
+  const matchesPeriod = useCallback(
+    (rawDate) => {
+      if (period === 'all') return true;
+      const d = new Date(rawDate || Date.now());
+      if (Number.isNaN(d.getTime())) return true;
+      const now = new Date();
+      if (period === 'month') {
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      }
+      const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      return d.getMonth() === prevMonth.getMonth() && d.getFullYear() === prevMonth.getFullYear();
+    },
+    [period]
+  );
+
+  const filteredSales = useMemo(
+    () => sales.filter((s) => matchesPeriod(s.salesDate || s.createdAt)),
+    [matchesPeriod, sales]
+  );
+
+  const filteredPurchases = useMemo(
+    () => purchases.filter((p) => matchesPeriod(p.purchaseDate || p.createdAt)),
+    [matchesPeriod, purchases]
+  );
+
+  const getDocGst = (doc) => {
+    const top = doc.totalGst ?? doc.gstAmount ?? doc.taxAmount;
+    if (top !== undefined && top !== null) return Number(top || 0);
+    const lines = Array.isArray(doc.products)
+      ? doc.products
+      : Array.isArray(doc.items)
+      ? doc.items
+      : [];
+    const computed = lines.reduce((sum, it) => {
+      const qty = Number(it.quantity ?? it.qty ?? 1);
+      const rate = Number(it.sellingPrice ?? it.purchasePrice ?? it.unitPrice ?? it.price ?? 0);
+      const disc = Number(it.discount ?? 0);
+      const gstPct = Number(it.gst ?? it.gstRate ?? it.taxRate ?? 0);
+      const base = Math.max(0, qty * rate - disc);
+      return sum + (base * gstPct) / 100;
+    }, 0);
+    return Math.round(computed * 100) / 100;
+  };
+
   const taxSummary = useMemo(() => {
     let outputGst = 0;
     let inputGst = 0;
-    sales.forEach((s) => {
-      outputGst += Number(s.totalGst ?? s.gstAmount ?? s.taxAmount ?? 0);
+    let b2bSalesCount = 0;
+    let b2cSalesCount = 0;
+
+    filteredSales.forEach((s) => {
+      outputGst += getDocGst(s);
+      if (s.customer?.gstNumber || s.customerGstin) b2bSalesCount += 1;
+      else b2cSalesCount += 1;
     });
-    purchases.forEach((p) => {
-      inputGst += Number(p.totalGst ?? p.gstAmount ?? p.taxAmount ?? 0);
+    filteredPurchases.forEach((p) => {
+      inputGst += getDocGst(p);
     });
     const netPayable = Math.max(0, outputGst - inputGst);
-    return { outputGst, inputGst, netPayable };
-  }, [purchases, sales]);
+    return {
+      outputGst,
+      cgstOut: outputGst / 2,
+      sgstOut: outputGst / 2,
+      inputGst,
+      netPayable,
+      b2bSalesCount,
+      b2cSalesCount,
+    };
+  }, [filteredPurchases, filteredSales]);
 
   const handleShareGst = async () => {
+    const docs = activeTab === 'output' ? filteredSales : filteredPurchases;
+    const csvHeader = 'DocNo,Party,GSTIN,TaxableOrTotal,GSTAmount';
+    const csvRows = docs.slice(0, 40).map((d, i) =>
+      [
+        d.invoiceNumber || d.billNumber || `DOC-${i + 1}`,
+        `"${(d.customerName || d.customer?.customerName || d.supplierName || d.supplier?.companyName || 'Party').replace(/"/g, '""')}"`,
+        d.customer?.gstNumber || d.supplier?.gstNumber || '',
+        Number(d.grandTotal ?? d.totalAmount ?? 0).toFixed(2),
+        getDocGst(d).toFixed(2),
+      ].join(',')
+    );
+
     const msg = [
-      `GST COMPLIANCE SUMMARY — ${businessName}`,
+      `GST COMPLIANCE STATEMENT — ${businessName}`,
       gstin ? `GSTIN: ${gstin}` : 'GSTIN: Not configured',
-      `Output GST (Sales - ${sales.length} invoices): ${formatCurrency(taxSummary.outputGst)}`,
-      `Input Tax Credit (Purchases - ${purchases.length} bills): ${formatCurrency(taxSummary.inputGst)}`,
+      `Output GST (${filteredSales.length} sales): ${formatCurrency(taxSummary.outputGst)} (CGST ${formatCurrency(
+        taxSummary.cgstOut
+      )} + SGST ${formatCurrency(taxSummary.sgstOut)})`,
+      `Input ITC (${filteredPurchases.length} purchases): ${formatCurrency(taxSummary.inputGst)}`,
       `Net GST Payable: ${formatCurrency(taxSummary.netPayable)}`,
+      `\n${csvHeader}\n${csvRows.join('\n')}`,
     ].join('\n');
     try {
       await Share.share({ message: msg });
@@ -110,7 +186,7 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerEyebrow}>TAX & COMPLIANCE</Text>
-          <Text style={styles.headerTitle}>GST & ITC Summary</Text>
+          <Text style={styles.headerTitle}>GST, CGST/SGST &amp; ITC</Text>
         </View>
         <TouchableOpacity style={styles.shareBtn} onPress={handleShareGst}>
           <Ionicons name="share-social-outline" size={18} color={COLORS.brand} />
@@ -129,20 +205,43 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.brand} />}
           showsVerticalScrollIndicator={false}
         >
+          <View style={styles.periodRow}>
+            {[
+              { key: 'month', label: 'This Month' },
+              { key: 'prev_month', label: 'Last Month' },
+              { key: 'all', label: 'All Periods' },
+            ].map((p) => (
+              <TouchableOpacity
+                key={p.key}
+                style={[styles.periodPill, period === p.key && styles.periodPillActive]}
+                onPress={() => setPeriod(p.key)}
+              >
+                <Text style={[styles.periodTxt, period === p.key && styles.periodTxtActive]}>
+                  {p.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
           <View style={styles.heroCard}>
             <Text style={styles.heroEyebrow}>{gstin ? `GSTIN: ${gstin}` : 'GSTIN NOT SET'}</Text>
             <Text style={styles.heroLabel}>Net GST Payable</Text>
             <Text style={styles.heroAmount}>{formatCurrency(taxSummary.netPayable)}</Text>
             <View style={styles.heroGrid}>
               <View style={styles.heroStat}>
-                <Text style={styles.heroStatLbl}>Output Tax (Sales)</Text>
+                <Text style={styles.heroStatLbl}>Output GST</Text>
                 <Text style={styles.heroStatVal}>{formatCurrency(taxSummary.outputGst)}</Text>
               </View>
               <View style={styles.heroDivider} />
               <View style={styles.heroStat}>
-                <Text style={styles.heroStatLbl}>Input ITC (Purchases)</Text>
+                <Text style={styles.heroStatLbl}>Input ITC</Text>
                 <Text style={styles.heroStatVal}>{formatCurrency(taxSummary.inputGst)}</Text>
               </View>
+            </View>
+            <View style={styles.splitRow}>
+              <Text style={styles.splitText}>
+                CGST: {formatCurrency(taxSummary.cgstOut)} · SGST: {formatCurrency(taxSummary.sgstOut)} · B2B: {taxSummary.b2bSalesCount} / B2C: {taxSummary.b2cSalesCount}
+              </Text>
             </View>
           </View>
 
@@ -152,7 +251,7 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
               onPress={() => setActiveTab('output')}
             >
               <Text style={[styles.segmentText, activeTab === 'output' && styles.segmentTextActive]}>
-                Output GST ({sales.length})
+                Output GST ({filteredSales.length})
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -160,22 +259,29 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
               onPress={() => setActiveTab('input')}
             >
               <Text style={[styles.segmentText, activeTab === 'input' && styles.segmentTextActive]}>
-                Input ITC ({purchases.length})
+                Input ITC ({filteredPurchases.length})
               </Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.listCard}>
-            {(activeTab === 'output' ? sales : purchases).length === 0 ? (
-              <Text style={styles.emptyText}>No tax documents recorded in this category yet.</Text>
+            {(activeTab === 'output' ? filteredSales : filteredPurchases).length === 0 ? (
+              <Text style={styles.emptyText}>No tax documents recorded in this period.</Text>
             ) : (
-              (activeTab === 'output' ? sales : purchases).slice(0, 25).map((doc, idx, arr) => {
-                const gst = Number(doc.totalGst ?? doc.gstAmount ?? doc.taxAmount ?? 0);
+              (activeTab === 'output' ? filteredSales : filteredPurchases).slice(0, 40).map((doc, idx, arr) => {
+                const gst = getDocGst(doc);
                 const total = Number(doc.grandTotal ?? doc.totalAmount ?? 0);
                 return (
-                  <View
+                  <TouchableOpacity
                     key={doc._id || idx}
                     style={[styles.row, idx === arr.length - 1 && { borderBottomWidth: 0 }]}
+                    onPress={() =>
+                      navigation.navigate('BusinessBillDetail', {
+                        billType: activeTab === 'output' ? 'sales' : 'purchase',
+                        billId: doc._id || doc.id,
+                        billData: doc,
+                      })
+                    }
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>
@@ -188,8 +294,13 @@ export default function BusinessTaxComplianceScreen({ navigation }) {
                         • Total {formatCurrency(total)}
                       </Text>
                     </View>
-                    <Text style={styles.rowAmt}>{formatCurrency(gst)}</Text>
-                  </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.rowAmt}>{formatCurrency(gst)}</Text>
+                      <Text style={{ fontSize: 10, color: COLORS.textMuted }}>
+                        CGST {(gst / 2).toFixed(0)} + SGST {(gst / 2).toFixed(0)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
                 );
               })
             )}
@@ -234,15 +345,28 @@ const styles = StyleSheet.create({
   loaderWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   loaderText: { fontSize: 13, color: COLORS.textMuted },
   scroll: { flex: 1 },
-  scrollContent: { padding: 16, gap: 14 },
+  scrollContent: { padding: 14, gap: 12 },
+  periodRow: { flexDirection: 'row', gap: 8 },
+  periodPill: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  periodPillActive: { backgroundColor: COLORS.brandDark, borderColor: COLORS.brandDark },
+  periodTxt: { fontSize: 11.5, fontWeight: '700', color: COLORS.textSecondary },
+  periodTxtActive: { color: '#FFFFFF' },
   heroCard: { backgroundColor: COLORS.brandDark, borderRadius: 20, padding: 18 },
-  heroEyebrow: { fontSize: 10, fontWeight: '800', color: '#A7F3D0', letterSpacing: 0.8, marginBottom: 6 },
-  heroLabel: { fontSize: 12.5, color: '#D1FAE5', fontWeight: '600' },
-  heroAmount: { fontSize: 28, fontWeight: '900', color: '#FFFFFF', marginTop: 3, marginBottom: 14 },
+  heroEyebrow: { fontSize: 10, fontWeight: '800', color: '#A7F3D0', letterSpacing: 0.8 },
+  heroLabel: { fontSize: 12, color: '#D1FAE5', marginTop: 8 },
+  heroAmount: { fontSize: 28, fontWeight: '900', color: '#FFFFFF', marginTop: 2, marginBottom: 12 },
   heroGrid: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderRadius: 12,
     padding: 12,
     alignItems: 'center',
   },
@@ -250,6 +374,8 @@ const styles = StyleSheet.create({
   heroDivider: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.16)' },
   heroStatLbl: { fontSize: 11, color: '#A7F3D0' },
   heroStatVal: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF', marginTop: 2 },
+  splitRow: { marginTop: 10, alignItems: 'center' },
+  splitText: { fontSize: 11, color: '#A7F3D0', fontWeight: '700', textAlign: 'center' },
   segmentWrap: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
@@ -269,16 +395,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  emptyText: { fontSize: 13, color: COLORS.textMuted, textAlign: 'center', paddingVertical: 20 },
+  emptyText: { fontSize: 12.5, color: COLORS.textMuted, textAlign: 'center', paddingVertical: 18 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
-    gap: 10,
+    gap: 8,
   },
   rowTitle: { fontSize: 13.5, fontWeight: '700', color: COLORS.text },
   rowSub: { fontSize: 11.5, color: COLORS.textMuted, marginTop: 2 },
-  rowAmt: { fontSize: 14, fontWeight: '800', color: COLORS.brand },
+  rowAmt: { fontSize: 14, fontWeight: '800', color: COLORS.brandDark },
 });

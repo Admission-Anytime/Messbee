@@ -134,6 +134,15 @@ import BusinessQuickBillingScreen from '../screens/businessos/BusinessQuickBilli
 import BusinessProductFormScreen from '../screens/businessos/BusinessProductFormScreen';
 import BusinessAccountingScreen from '../screens/businessos/BusinessAccountingScreen';
 import BusinessProcurementScreen from '../screens/businessos/BusinessProcurementScreen';
+import BusinessBatchManagementScreen from '../screens/businessos/BusinessBatchManagementScreen';
+import BusinessStockCountScreen from '../screens/businessos/BusinessStockCountScreen';
+import BusinessStockFieldsScreen from '../screens/businessos/BusinessStockFieldsScreen';
+import BusinessDispatchScreen from '../screens/businessos/BusinessDispatchScreen';
+import BusinessGrnVerifyScreen from '../screens/businessos/BusinessGrnVerifyScreen';
+import BusinessOrderDetailScreen from '../screens/businessos/BusinessOrderDetailScreen';
+import BusinessBillPreviewScreen from '../screens/businessos/BusinessBillPreviewScreen';
+import BusinessReturnsScreen from '../screens/businessos/BusinessReturnsScreen';
+import BusinessBranchesScreen from '../screens/businessos/BusinessBranchesScreen';
 import DownloadReportScreen from '../screens/main/DownloadReportScreen';
 import { loadAuthToken, authService } from '../services/api';
 import { withMetaGuard } from '../components/MetaRouteGuard';
@@ -330,6 +339,15 @@ export default function RootNavigator() {
         <Stack.Screen name="BusinessProductForm" component={BusinessProductFormScreen} />
         <Stack.Screen name="BusinessAccounting" component={BusinessAccountingScreen} />
         <Stack.Screen name="BusinessProcurement" component={BusinessProcurementScreen} />
+        <Stack.Screen name="BatchManagement" component={BusinessBatchManagementScreen} />
+        <Stack.Screen name="StockCount" component={BusinessStockCountScreen} />
+        <Stack.Screen name="StockFields" component={BusinessStockFieldsScreen} />
+        <Stack.Screen name="BusinessDispatch" component={BusinessDispatchScreen} />
+        <Stack.Screen name="BusinessGrnVerify" component={BusinessGrnVerifyScreen} />
+        <Stack.Screen name="BusinessOrderDetail" component={BusinessOrderDetailScreen} />
+        <Stack.Screen name="BusinessBillPreview" component={BusinessBillPreviewScreen} />
+        <Stack.Screen name="BusinessReturns" component={BusinessReturnsScreen} />
+        <Stack.Screen name="BusinessBranches" component={BusinessBranchesScreen} />
         <Stack.Screen name="DownloadReport" component={DownloadReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>

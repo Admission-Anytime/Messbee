@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Modal,
   RefreshControl,
   ScrollView,
   Share,
@@ -94,8 +93,8 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
         ? isCustomer
           ? partyBills
           : partyBills.filter((p) => {
-              const sid = p.supplierId?._id || p.supplierId;
-              return resolvedId ? sid === resolvedId : p.supplierName === party?.name;
+              const sid = p.supplier?._id || p.supplier || p.supplierId?._id || p.supplierId;
+              return resolvedId ? String(sid) === String(resolvedId) : (p.supplierName || p.supplier?.companyName) === party?.name;
             })
         : [];
 
@@ -244,16 +243,25 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (editModalVisible ? setEditModalVisible(false) : navigation.goBack())}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerEyebrow}>{isCustomer ? 'CUSTOMER LEDGER' : 'SUPPLIER LEDGER'}</Text>
+          <Text style={styles.headerEyebrow}>
+            {editModalVisible
+              ? `EDIT ${isCustomer ? 'CUSTOMER' : 'SUPPLIER'}`
+              : isCustomer
+              ? 'CUSTOMER LEDGER'
+              : 'SUPPLIER LEDGER'}
+          </Text>
           <Text style={styles.headerTitle} numberOfLines={1}>
             {party?.name || party?.companyName || 'Party Details'}
           </Text>
         </View>
-        {!!resolvedId && (
+        {!!resolvedId && !editModalVisible && (
           <TouchableOpacity style={styles.editBtn} onPress={openEditModal}>
             <Ionicons name="create-outline" size={18} color={COLORS.brand} />
           </TouchableOpacity>
@@ -265,6 +273,36 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading ledger & history...</Text>
         </View>
+      ) : editModalVisible ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.listCard}>
+            <Text style={styles.inputLabel}>Name *</Text>
+            <TextInput style={styles.input} value={editName} onChangeText={setEditName} placeholder="Full or business name" />
+            {!!editErrors.editName && <Text style={styles.errText}>{editErrors.editName}</Text>}
+
+            <Text style={styles.inputLabel}>Phone</Text>
+            <TextInput style={styles.input} value={editPhone} onChangeText={setEditPhone} keyboardType="phone-pad" placeholder="10-digit phone" />
+            {!!editErrors.editPhone && <Text style={styles.errText}>{editErrors.editPhone}</Text>}
+
+            <Text style={styles.inputLabel}>Email</Text>
+            <TextInput style={styles.input} value={editEmail} onChangeText={setEditEmail} keyboardType="email-address" autoCapitalize="none" placeholder="email@domain.com" />
+            {!!editErrors.editEmail && <Text style={styles.errText}>{editErrors.editEmail}</Text>}
+
+            <Text style={styles.inputLabel}>GSTIN</Text>
+            <TextInput style={styles.input} value={editGstin} onChangeText={setEditGstin} autoCapitalize="characters" placeholder="Optional GSTIN" />
+
+            <Text style={styles.inputLabel}>Address</Text>
+            <TextInput style={styles.input} value={editAddress} onChangeText={setEditAddress} placeholder="City / street address" />
+
+            <TouchableOpacity
+              style={[styles.submitBtn, savingEdit && { opacity: 0.7 }]}
+              onPress={handleSaveEdit}
+              disabled={savingEdit}
+            >
+              {savingEdit ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Changes</Text>}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -447,46 +485,6 @@ export default function BusinessPartyDetailScreen({ navigation, route }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Edit Party Modal */}
-      <Modal visible={editModalVisible} transparent animationType="slide" onRequestClose={() => setEditModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit {isCustomer ? 'Customer' : 'Supplier'}</Text>
-              <TouchableOpacity onPress={() => setEditModalVisible(false)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inputLabel}>Name *</Text>
-            <TextInput style={styles.input} value={editName} onChangeText={setEditName} placeholder="Full or business name" />
-            {!!editErrors.editName && <Text style={styles.errText}>{editErrors.editName}</Text>}
-
-            <Text style={styles.inputLabel}>Phone</Text>
-            <TextInput style={styles.input} value={editPhone} onChangeText={setEditPhone} keyboardType="phone-pad" placeholder="10-digit phone" />
-            {!!editErrors.editPhone && <Text style={styles.errText}>{editErrors.editPhone}</Text>}
-
-            <Text style={styles.inputLabel}>Email</Text>
-            <TextInput style={styles.input} value={editEmail} onChangeText={setEditEmail} keyboardType="email-address" autoCapitalize="none" placeholder="email@domain.com" />
-            {!!editErrors.editEmail && <Text style={styles.errText}>{editErrors.editEmail}</Text>}
-
-            <Text style={styles.inputLabel}>GSTIN</Text>
-            <TextInput style={styles.input} value={editGstin} onChangeText={setEditGstin} autoCapitalize="characters" placeholder="Optional GSTIN" />
-
-            <Text style={styles.inputLabel}>Address</Text>
-            <TextInput style={styles.input} value={editAddress} onChangeText={setEditAddress} placeholder="City / street address" />
-
-            <TouchableOpacity
-              style={[styles.submitBtn, savingEdit && { opacity: 0.7 }]}
-              onPress={handleSaveEdit}
-              disabled={savingEdit}
-            >
-              {savingEdit ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Changes</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

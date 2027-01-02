@@ -81,7 +81,8 @@ export default function SuppliersPurchasesScreen({ navigation }) {
     setSavingSup(true);
     try {
       await supplierService.createSupplier({
-        supplierName: supName.trim(),
+        companyName: supName.trim(),
+        contactPerson: supName.trim(),
         mobile: supPhone.trim(),
         email: supEmail.trim(),
         gstNumber: supGst.trim(),
@@ -151,7 +152,7 @@ export default function SuppliersPurchasesScreen({ navigation }) {
   };
 
   const handleDeleteSupplier = (item) => {
-    Alert.alert('Delete Supplier', `Delete "${item.supplierName}"?`, [
+    Alert.alert('Delete Supplier', `Delete "${item.companyName || item.supplierName || item.contactPerson || 'Supplier'}"?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -175,7 +176,7 @@ export default function SuppliersPurchasesScreen({ navigation }) {
           <Ionicons name="business-outline" size={22} color="#00B67A" />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.cardTitle}>{item.supplierName || item.name}</Text>
+          <Text style={styles.cardTitle}>{item.companyName || item.supplierName || item.contactPerson || item.name}</Text>
           <Text style={styles.cardSub}>{item.mobile || item.phone} {item.email ? `• ${item.email}` : ''}</Text>
           {item.gstNumber ? <Text style={styles.gstBadge}>GST: {item.gstNumber}</Text> : null}
         </View>
@@ -187,7 +188,10 @@ export default function SuppliersPurchasesScreen({ navigation }) {
   );
 
   const renderPurchase = ({ item }) => {
-    const supName = typeof item.supplier === 'object' ? item.supplier?.supplierName : 'Supplier';
+    const supName =
+      typeof item.supplier === 'object'
+        ? item.supplier?.companyName || item.supplier?.contactPerson || item.supplier?.supplierName || 'Supplier'
+        : 'Supplier';
     return (
       <View style={styles.card}>
         <View style={styles.cardRow}>
@@ -323,7 +327,7 @@ export default function SuppliersPurchasesScreen({ navigation }) {
                     onPress={() => setSelSupplierId(s._id)}
                   >
                     <Text style={[styles.pillText, selSupplierId === s._id && styles.pillTextActive]}>
-                      {s.supplierName || s.name}
+                      {s.companyName || s.supplierName || s.contactPerson || s.name}
                     </Text>
                   </TouchableOpacity>
                 ))}

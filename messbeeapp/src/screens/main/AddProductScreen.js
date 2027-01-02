@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { commerceService, chatService, resolveFileUrl } from '../../services/api';
+import { commerceService, inventoryService, chatService, resolveFileUrl } from '../../services/api';
 import QuickBottomBar from '../../components/QuickBottomBar';
 
 const DEFAULT_CATEGORIES = ['General', 'Electronics', 'Accessories', 'Clothing', 'Home & Living', 'Services'];
@@ -112,6 +112,9 @@ export default function AddProductScreen({ route, navigation }) {
       return;
     }
 
+    const hostedImgUrl =
+      productImage && /^https?:\/\//i.test(productImage.trim()) ? productImage.trim() : undefined;
+
     const payload = {
       name: name.trim(),
       description: description.trim(),
@@ -123,13 +126,22 @@ export default function AddProductScreen({ route, navigation }) {
       gstPercentage: gstPercentage.trim() ? Number(gstPercentage) : 18,
       currentStock: Number(currentStock) || 0,
       minimumStock: Number(minimumStock) || 10,
-      productImage: productImage || undefined,
+      productImage: hostedImgUrl,
     };
 
     setSaving(true);
     try {
       if (editingProduct?._id) {
         await commerceService.updateProduct(editingProduct._id, payload);
+        const origStock = Number(editingProduct.currentStock ?? editingProduct.stock ?? 0);
+        const nextStock = Number(currentStock || 0);
+        if (!Number.isNaN(nextStock) && nextStock >= 0 && nextStock !== origStock) {
+          await inventoryService.adjustStock(
+            editingProduct._id,
+            nextStock,
+            `Stock updated via Edit Product (${origStock} -> ${nextStock})`
+          );
+        }
         Alert.alert('Updated', 'Product updated successfully.');
       } else {
         await commerceService.createProduct(payload);

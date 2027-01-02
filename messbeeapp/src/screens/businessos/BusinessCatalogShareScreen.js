@@ -63,7 +63,7 @@ export default function BusinessCatalogShareScreen({ navigation }) {
         commerceService.getProducts(),
         categoryService.getCategories(),
         tenantSettingsService.getSettings(),
-        authService.getStoredUser(),
+        authService.getCurrentUser().catch(() => null),
       ]);
       setProducts(Array.isArray(prods) ? prods : []);
       setCategories(Array.isArray(cats) ? cats : []);
@@ -91,7 +91,7 @@ export default function BusinessCatalogShareScreen({ navigation }) {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      const stock = Number(p.stock ?? 0);
+      const stock = Number(p.currentStock ?? p.stock ?? 0);
       if (inStockOnly && stock <= 0) return false;
       if (selectedCategory !== 'all') {
         const catId = p.categoryId?._id || p.categoryId || p.category;
@@ -146,7 +146,7 @@ export default function BusinessCatalogShareScreen({ navigation }) {
 
     const lines = listToShare.map((p, idx) => {
       const price = formatCurrency(p.price ?? p.sellingPrice ?? 0);
-      const stock = Number(p.stock ?? 0);
+      const stock = Number(p.currentStock ?? p.stock ?? 0);
       return `${idx + 1}. ${p.name} — ${price}${stock > 0 ? ` (${stock} in stock)` : ' (Out of stock)'}`;
     });
 
@@ -309,7 +309,7 @@ export default function BusinessCatalogShareScreen({ navigation }) {
                   >
                     <Text style={styles.prodName} numberOfLines={1}>{p.name}</Text>
                     <Text style={styles.prodMeta}>
-                      {formatCurrency(p.price ?? p.sellingPrice ?? 0)} • Stock: {Number(p.stock ?? 0)}
+                      {formatCurrency(p.price ?? p.sellingPrice ?? 0)} • Stock: {Number(p.currentStock ?? p.stock ?? 0)}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity

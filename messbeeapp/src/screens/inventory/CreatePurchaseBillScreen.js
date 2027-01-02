@@ -20,7 +20,7 @@ import InventoryMenuModal from './InventoryMenuModal';
 const fmtInr = (n) =>
   `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export default function CreatePurchaseBillScreen({ navigation }) {
+export default function CreatePurchaseBillScreen({ navigation, route }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
@@ -55,6 +55,26 @@ export default function CreatePurchaseBillScreen({ navigation }) {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const pre = route?.params?.prefillProduct;
+    if (pre && (pre._id || pre.id)) {
+      const pid = pre._id || pre.id;
+      setItems((prev) => {
+        if (prev.some((i) => i.productId === pid)) return prev;
+        return [
+          ...prev,
+          {
+            productId: pid,
+            name: pre.name || 'Product',
+            quantity: '10',
+            unitCost: String(pre.purchasePrice ?? pre.costPrice ?? pre.price ?? 0),
+            gstRate: String(pre.gstPercentage ?? 18),
+          },
+        ];
+      });
+    }
+  }, [route?.params?.prefillProduct]);
+
   const handleAddProduct = (prod) => {
     setShowProductModal(false);
     const existing = items.find((i) => i.productId === prod._id);
@@ -72,7 +92,7 @@ export default function CreatePurchaseBillScreen({ navigation }) {
         productId: prod._id,
         name: prod.name || 'Product',
         quantity: '1',
-        unitCost: String(prod.costPrice ?? prod.price ?? 0),
+        unitCost: String(prod.purchasePrice ?? prod.costPrice ?? prod.price ?? 0),
         gstRate: String(prod.gstPercentage ?? 18),
       },
     ]);
@@ -199,11 +219,11 @@ export default function CreatePurchaseBillScreen({ navigation }) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.selectorTitle}>
-                {selectedSupplier ? selectedSupplier.name : 'Choose a supplier'}
+                {selectedSupplier ? (selectedSupplier.companyName || selectedSupplier.contactPerson || selectedSupplier.name) : 'Choose a supplier'}
               </Text>
               <Text style={styles.selectorSub}>
                 {selectedSupplier
-                  ? `${selectedSupplier.phone || ''} ${selectedSupplier.gstin ? `• GSTIN: ${selectedSupplier.gstin}` : ''}`
+                  ? `${selectedSupplier.mobile || selectedSupplier.phone || ''} ${selectedSupplier.gstNumber || selectedSupplier.gstin ? `• GSTIN: ${selectedSupplier.gstNumber || selectedSupplier.gstin}` : ''}`
                   : 'Tap to select supplier from directory'}
               </Text>
             </View>
@@ -343,8 +363,8 @@ export default function CreatePurchaseBillScreen({ navigation }) {
                       setShowSupplierModal(false);
                     }}
                   >
-                    <Text style={styles.pickName}>{s.name}</Text>
-                    <Text style={styles.pickSub}>{s.phone || s.email || 'Supplier'}</Text>
+                    <Text style={styles.pickName}>{s.companyName || s.contactPerson || s.name}</Text>
+                    <Text style={styles.pickSub}>{s.mobile || s.phone || s.email || 'Supplier'}</Text>
                   </TouchableOpacity>
                 ))
               )}
@@ -375,7 +395,7 @@ export default function CreatePurchaseBillScreen({ navigation }) {
                   >
                     <Text style={styles.pickName}>{p.name}</Text>
                     <Text style={styles.pickSub}>
-                      Cost: {fmtInr(p.costPrice ?? p.price)} • Stock: {p.currentStock ?? p.stock ?? 0}
+                      Cost: {fmtInr(p.purchasePrice ?? p.costPrice ?? p.price)} • Stock: {p.currentStock ?? p.stock ?? 0}
                     </Text>
                   </TouchableOpacity>
                 ))

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -202,14 +201,23 @@ export default function BusinessNetworkDirectoryScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (catModalVisible ? setCatModalVisible(false) : navigation.goBack())}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerEyebrow}>NETWORK MASTERS</Text>
-          <Text style={styles.headerTitle}>Categories & Quick Onboarding</Text>
+          <Text style={styles.headerTitle}>
+            {catModalVisible
+              ? editingCat
+                ? 'Edit Category'
+                : 'New Category'
+              : 'Categories & Quick Onboarding'}
+          </Text>
         </View>
-        {activeTab === 'categories' && (
+        {activeTab === 'categories' && !catModalVisible && (
           <TouchableOpacity style={styles.addBtn} onPress={() => openCatModal(null)}>
             <Ionicons name="add" size={18} color="#FFFFFF" />
           </TouchableOpacity>
@@ -221,6 +229,25 @@ export default function BusinessNetworkDirectoryScreen({ navigation }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading directory masters...</Text>
         </View>
+      ) : catModalVisible ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: COLORS.border }}>
+            <Text style={styles.inputLabel}>Category Name *</Text>
+            <TextInput style={styles.input} value={catName} onChangeText={setCatName} placeholder="e.g. Electronics" />
+            {!!catErrors.catName && <Text style={styles.errText}>{catErrors.catName}</Text>}
+
+            <Text style={styles.inputLabel}>Description</Text>
+            <TextInput style={styles.input} value={catDesc} onChangeText={setCatDesc} placeholder="Optional category note" />
+
+            <TouchableOpacity
+              style={[styles.submitBtn, savingCat && { opacity: 0.7 }]}
+              onPress={handleSaveCategory}
+              disabled={savingCat}
+            >
+              {savingCat ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Category</Text>}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -327,35 +354,6 @@ export default function BusinessNetworkDirectoryScreen({ navigation }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Category Modal */}
-      <Modal visible={catModalVisible} transparent animationType="slide" onRequestClose={() => setCatModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{editingCat ? 'Edit Category' : 'New Category'}</Text>
-              <TouchableOpacity onPress={() => setCatModalVisible(false)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inputLabel}>Category Name *</Text>
-            <TextInput style={styles.input} value={catName} onChangeText={setCatName} placeholder="e.g. Electronics" />
-            {!!catErrors.catName && <Text style={styles.errText}>{catErrors.catName}</Text>}
-
-            <Text style={styles.inputLabel}>Description</Text>
-            <TextInput style={styles.input} value={catDesc} onChangeText={setCatDesc} placeholder="Optional category note" />
-
-            <TouchableOpacity
-              style={[styles.submitBtn, savingCat && { opacity: 0.7 }]}
-              onPress={handleSaveCategory}
-              disabled={savingCat}
-            >
-              {savingCat ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Category</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

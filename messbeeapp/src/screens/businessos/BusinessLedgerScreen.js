@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -165,17 +164,24 @@ export default function BusinessLedgerScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (modalVisible ? setModalVisible(false) : navigation.goBack())}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerEyebrow}>ACCOUNTING & CASHBOOK</Text>
-          <Text style={styles.headerTitle}>Business Payment Ledger</Text>
+          <Text style={styles.headerTitle}>
+            {modalVisible ? 'Record Cashbook Entry' : 'Business Payment Ledger'}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={() => setModalVisible(true)}>
-          <Ionicons name="add" size={18} color="#FFFFFF" />
-          <Text style={styles.addBtnText}>Entry</Text>
-        </TouchableOpacity>
+        {!modalVisible && (
+          <TouchableOpacity style={styles.addBtn} onPress={() => setModalVisible(true)}>
+            <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Text style={styles.addBtnText}>Entry</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {loading ? (
@@ -183,6 +189,56 @@ export default function BusinessLedgerScreen({ navigation }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading ledger & cashbook...</Text>
         </View>
+      ) : modalVisible ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.listCard}>
+            <View style={styles.typeRow}>
+              {['credit', 'debit'].map((t) => (
+                <TouchableOpacity
+                  key={t}
+                  style={[styles.typeChip, entryType === t && styles.typeChipActive]}
+                  onPress={() => setEntryType(t)}
+                >
+                  <Text style={[styles.typeText, entryType === t && styles.typeTextActive]}>
+                    {t === 'credit' ? 'Money In (+)' : 'Money Out (-)'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.inputLabel}>Amount (₹) *</Text>
+            <TextInput style={styles.input} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
+            {!!errors.amount && <Text style={styles.errText}>{errors.amount}</Text>}
+
+            <Text style={styles.inputLabel}>Payment Mode</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+              {MODES.map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.modeChip, mode === m && styles.modeChipActive]}
+                  onPress={() => setMode(m)}
+                >
+                  <Text style={[styles.modeText, mode === m && styles.modeTextActive]}>{m}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <Text style={styles.inputLabel}>Reference / UTR</Text>
+            <TextInput style={styles.input} value={refNo} onChangeText={setRefNo} placeholder="Optional reference" />
+
+            <Text style={styles.inputLabel}>Description *</Text>
+            <TextInput style={styles.input} value={desc} onChangeText={setDesc} placeholder="e.g. Office rent / Customer receipt" />
+            {!!errors.desc && <Text style={styles.errText}>{errors.desc}</Text>}
+
+            <TouchableOpacity
+              style={[styles.submitBtn, saving && { opacity: 0.7 }]}
+              onPress={handleSaveEntry}
+              disabled={saving}
+            >
+              {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Ledger Entry</Text>}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -273,65 +329,6 @@ export default function BusinessLedgerScreen({ navigation }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Cashbook Entry</Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.typeRow}>
-              {['credit', 'debit'].map((t) => (
-                <TouchableOpacity
-                  key={t}
-                  style={[styles.typeChip, entryType === t && styles.typeChipActive]}
-                  onPress={() => setEntryType(t)}
-                >
-                  <Text style={[styles.typeText, entryType === t && styles.typeTextActive]}>
-                    {t === 'credit' ? 'Money In (+)' : 'Money Out (-)'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Amount (₹) *</Text>
-            <TextInput style={styles.input} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
-            {!!errors.amount && <Text style={styles.errText}>{errors.amount}</Text>}
-
-            <Text style={styles.inputLabel}>Payment Mode</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-              {MODES.map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  style={[styles.modeChip, mode === m && styles.modeChipActive]}
-                  onPress={() => setMode(m)}
-                >
-                  <Text style={[styles.modeText, mode === m && styles.modeTextActive]}>{m}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <Text style={styles.inputLabel}>Reference / UTR</Text>
-            <TextInput style={styles.input} value={refNo} onChangeText={setRefNo} placeholder="Optional reference" />
-
-            <Text style={styles.inputLabel}>Description *</Text>
-            <TextInput style={styles.input} value={desc} onChangeText={setDesc} placeholder="e.g. Office rent / Customer receipt" />
-            {!!errors.desc && <Text style={styles.errText}>{errors.desc}</Text>}
-
-            <TouchableOpacity
-              style={[styles.submitBtn, saving && { opacity: 0.7 }]}
-              onPress={handleSaveEntry}
-              disabled={saving}
-            >
-              {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Ledger Entry</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

@@ -194,7 +194,12 @@ export default function GstReportScreen({ navigation }) {
                       {doc.invoiceNumber || doc.billNumber || `#${idx + 1}`}
                     </Text>
                     <Text style={styles.rowSub}>
-                      {doc.customer?.name || doc.supplier?.name || 'Party'} • Total: {fmtInr(total)}
+                      {doc.customer?.customerName ||
+                        doc.customer?.name ||
+                        doc.supplier?.companyName ||
+                        doc.supplier?.name ||
+                        'Party'}{' '}
+                      • Total: {fmtInr(total)}
                     </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>

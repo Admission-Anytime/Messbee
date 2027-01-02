@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   Share,
@@ -184,6 +183,53 @@ export default function BusinessNetworkProfileScreen({ navigation }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading network profile...</Text>
         </View>
+      ) : editModal ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: COLORS.border }}>
+            <Text style={styles.modalTitle}>MessBee Network ID</Text>
+            <Text style={styles.inputLabel}>Network Handle *</Text>
+            <TextInput
+              style={styles.input}
+              value={draftId}
+              onChangeText={setDraftId}
+              autoCapitalize="none"
+              placeholder="e.g. aayush-traders"
+            />
+            {!!errors.draftId && <Text style={styles.errText}>{errors.draftId}</Text>}
+
+            <Text style={styles.inputLabel}>Tagline</Text>
+            <TextInput
+              style={styles.input}
+              value={draftTagline}
+              onChangeText={setDraftTagline}
+              placeholder="Wholesale & Retail Supply"
+            />
+
+            <Text style={styles.inputLabel}>City</Text>
+            <TextInput
+              style={styles.input}
+              value={draftCity}
+              onChangeText={setDraftCity}
+              placeholder="e.g. Delhi"
+            />
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[styles.submitBtn, { flex: 1, marginTop: 0, backgroundColor: '#64748B' }]}
+                onPress={() => setEditModal(false)}
+              >
+                <Text style={styles.submitBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.submitBtn, { flex: 1.5, marginTop: 0 }, saving && { opacity: 0.7 }]}
+                onPress={handleSaveNetwork}
+                disabled={saving}
+              >
+                {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Profile</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -327,54 +373,6 @@ export default function BusinessNetworkProfileScreen({ navigation }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Edit Network Profile Modal */}
-      <Modal visible={editModal} transparent animationType="slide" onRequestClose={() => setEditModal(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>MessBee Network ID</Text>
-              <TouchableOpacity onPress={() => setEditModal(false)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inputLabel}>Network Handle *</Text>
-            <TextInput
-              style={styles.input}
-              value={draftId}
-              onChangeText={setDraftId}
-              autoCapitalize="none"
-              placeholder="e.g. aayush-traders"
-            />
-            {!!errors.draftId && <Text style={styles.errText}>{errors.draftId}</Text>}
-
-            <Text style={styles.inputLabel}>Tagline</Text>
-            <TextInput
-              style={styles.input}
-              value={draftTagline}
-              onChangeText={setDraftTagline}
-              placeholder="Wholesale & Retail Supply"
-            />
-
-            <Text style={styles.inputLabel}>City</Text>
-            <TextInput
-              style={styles.input}
-              value={draftCity}
-              onChangeText={setDraftCity}
-              placeholder="e.g. Delhi"
-            />
-
-            <TouchableOpacity
-              style={[styles.submitBtn, saving && { opacity: 0.7 }]}
-              onPress={handleSaveNetwork}
-              disabled={saving}
-            >
-              {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Network Profile</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

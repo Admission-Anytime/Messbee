@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -62,6 +62,16 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
   const [adjustErrors, setAdjustErrors] = useState({});
   const [savingAdjust, setSavingAdjust] = useState(false);
 
+  // Edit / Delete Warehouse modal
+  const [editBranchVisible, setEditBranchVisible] = useState(false);
+  const [whName, setWhName] = useState('');
+  const [whCode, setWhCode] = useState('');
+  const [whType, setWhType] = useState('main');
+  const [whAddress, setWhAddress] = useState('');
+  const [whPrimary, setWhPrimary] = useState(false);
+  const [whErrors, setWhErrors] = useState({});
+  const [savingWh, setSavingWh] = useState(false);
+
   const loadData = useCallback(async () => {
     try {
       const [warehouses, branchStock, products, invLogs] = await Promise.all([
@@ -98,9 +108,14 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
 
   const normalizedItems = useMemo(() => {
     return stockItems.map((row) => {
-      const prod = row.productId && typeof row.productId === 'object' ? row.productId : row;
-      const qty = Number(row.quantity ?? row.stock ?? prod.stock ?? 0);
-      const minStock = Number(prod.lowStockThreshold ?? prod.minStockLevel ?? 5);
+      const prod =
+        row.product && typeof row.product === 'object'
+          ? row.product
+          : row.productId && typeof row.productId === 'object'
+          ? row.productId
+          : row;
+      const qty = Number(row.quantity ?? prod.currentStock ?? row.stock ?? prod.stock ?? 0);
+      const minStock = Number(prod.minimumStock ?? prod.lowStockThreshold ?? prod.minStockLevel ?? 5);
       const price = Number(prod.price ?? prod.sellingPrice ?? 0);
       return {
         id: prod._id || prod.id || row._id,
@@ -189,25 +204,107 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
     }
   };
 
+  const openEditBranch = () => {
+    setWhName(branch?.name || '');
+    setWhCode(branch?.code || '');
+    setWhType(branch?.type || 'main');
+    setWhAddress(branch?.address || '');
+    setWhPrimary(Boolean(branch?.isPrimary));
+    setWhErrors({});
+    setEditBranchVisible(true);
+  };
+
+  const handleUpdateBranch = async () => {
+    const id = branch?._id || branch?.id || warehouseId;
+    if (!id) return;
+    const { isValid, errors } = validateForm({
+      whName: { value: whName, required: true, minLength: 2, label: 'Warehouse Name' },
+      whCode: { value: whCode, required: true, minLength: 2, label: 'Warehouse Code' },
+    });
+    setWhErrors(errors);
+    if (!isValid) return;
+
+    setSavingWh(true);
+    try {
+      const updated = await warehouseService.updateWarehouse(id, {
+        name: whName.trim(),
+        code: whCode.trim().toUpperCase(),
+        type: whType,
+        address: whAddress.trim(),
+        isPrimary: whPrimary,
+      });
+      if (updated) setBranch(updated);
+      setEditBranchVisible(false);
+      Alert.alert('Branch Updated', `${whName.trim()} saved.`);
+    } catch (err) {
+      Alert.alert('Update Failed', err?.response?.data?.message || err.message || 'Could not update branch.');
+    } finally {
+      setSavingWh(false);
+    }
+  };
+
+  const handleDeleteBranch = () => {
+    const id = branch?._id || branch?.id || warehouseId;
+    if (!id) return;
+    Alert.alert(
+      'Delete Warehouse?',
+      'Only empty non-primary warehouses can be deleted.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await warehouseService.deleteWarehouse(id);
+              Alert.alert('Deleted', 'Warehouse removed.');
+              navigation.goBack();
+            } catch (err) {
+              Alert.alert('Delete Blocked', err?.response?.data?.message || err.message || 'Could not delete warehouse.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => {
+            if (adjustItem) setAdjustItem(null);
+            else if (editBranchVisible) setEditBranchVisible(false);
+            else navigation.goBack();
+          }}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerEyebrow}>BRANCH / WAREHOUSE</Text>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            {branch?.name || 'Main Warehouse'}
+            {adjustItem
+              ? 'Adjust Branch Stock'
+              : editBranchVisible
+              ? 'Edit Branch / Warehouse'
+              : branch?.name || 'Main Warehouse'}
           </Text>
         </View>
-        <TouchableOpacity
-          style={styles.auditBtn}
-          onPress={() => navigation.navigate('BusinessStockAudit')}
-        >
-          <Ionicons name="clipboard-outline" size={16} color={COLORS.brand} />
-          <Text style={styles.auditBtnText}>Audit</Text>
-        </TouchableOpacity>
+        {!adjustItem && !editBranchVisible && (
+          <>
+            <TouchableOpacity style={[styles.auditBtn, { paddingHorizontal: 9 }]} onPress={openEditBranch}>
+              <Ionicons name="create-outline" size={16} color={COLORS.brand} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.auditBtn}
+              onPress={() => navigation.navigate('StockCount')}
+            >
+              <Ionicons name="clipboard-outline" size={16} color={COLORS.brand} />
+              <Text style={styles.auditBtnText}>Count</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {loading ? (
@@ -215,6 +312,116 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading branch inventory...</Text>
         </View>
+      ) : adjustItem ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: COLORS.border }}>
+            <Text style={styles.modalProduct}>{adjustItem.name}</Text>
+
+            <Text style={styles.inputLabel}>New Stock Quantity *</Text>
+            <TextInput
+              style={styles.input}
+              value={newQty}
+              onChangeText={setNewQty}
+              keyboardType="numeric"
+              placeholder="0"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            {!!adjustErrors.newQty && <Text style={styles.errText}>{adjustErrors.newQty}</Text>}
+
+            <Text style={styles.inputLabel}>Adjustment Reason *</Text>
+            <TextInput
+              style={styles.input}
+              value={adjustNotes}
+              onChangeText={setAdjustNotes}
+              placeholder="Reason for adjustment"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            {!!adjustErrors.adjustNotes && <Text style={styles.errText}>{adjustErrors.adjustNotes}</Text>}
+
+            <TouchableOpacity
+              style={[styles.submitBtn, savingAdjust && { opacity: 0.7 }]}
+              onPress={handleSaveAdjust}
+              disabled={savingAdjust}
+            >
+              {savingAdjust ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.submitBtnText}>Update Stock</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      ) : editBranchVisible ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={{ backgroundColor: COLORS.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: COLORS.border }}>
+            <Text style={styles.inputLabel}>Branch Name *</Text>
+            <TextInput style={styles.input} value={whName} onChangeText={setWhName} />
+            {!!whErrors.whName && <Text style={styles.errText}>{whErrors.whName}</Text>}
+
+            <Text style={styles.inputLabel}>Branch Code *</Text>
+            <TextInput style={styles.input} value={whCode} onChangeText={setWhCode} autoCapitalize="characters" />
+            {!!whErrors.whCode && <Text style={styles.errText}>{whErrors.whCode}</Text>}
+
+            <Text style={styles.inputLabel}>Branch Type</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+              {['main', 'retail', 'godown'].map((t) => (
+                <TouchableOpacity
+                  key={t}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: whType === t ? COLORS.brand : COLORS.border,
+                    backgroundColor: whType === t ? COLORS.brandSoft : COLORS.surfaceMuted,
+                    alignItems: 'center',
+                  }}
+                  onPress={() => setWhType(t)}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: whType === t ? COLORS.brand : COLORS.textSecondary }}>
+                    {t.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.inputLabel}>Address</Text>
+            <TextInput style={styles.input} value={whAddress} onChangeText={setWhAddress} />
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+              <Text style={styles.inputLabel}>Primary Warehouse</Text>
+              <Switch value={whPrimary} onValueChange={setWhPrimary} trackColor={{ true: COLORS.brand }} />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+              {!branch?.isPrimary && (
+                <TouchableOpacity
+                  style={{
+                    flex: 1,
+                    borderRadius: 12,
+                    paddingVertical: 13,
+                    alignItems: 'center',
+                    backgroundColor: COLORS.redSoft,
+                  }}
+                  onPress={handleDeleteBranch}
+                >
+                  <Text style={{ color: COLORS.red, fontWeight: '800', fontSize: 13.5 }}>Delete</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={[styles.submitBtn, { flex: 1.5, marginTop: 0 }, savingWh && { opacity: 0.7 }]}
+                onPress={handleUpdateBranch}
+                disabled={savingWh}
+              >
+                {savingWh ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.submitBtnText}>Save Branch</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -357,7 +564,7 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
                 <Text style={styles.emptySub}>No inventory movement logs yet.</Text>
               ) : (
                 logs.map((log, idx) => {
-                  const delta = Number(log.quantityChange ?? log.change ?? 0);
+                  const delta = Number(log.quantity ?? log.quantityChange ?? log.change ?? 0);
                   const isIn = delta >= 0;
                   return (
                     <View
@@ -373,7 +580,7 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.logTitle} numberOfLines={1}>
-                          {log.productId?.name || log.productName || 'Stock Movement'}
+                          {log.product?.name || log.productId?.name || log.productName || 'Stock Movement'}
                         </Text>
                         <Text style={styles.logMeta}>
                           {log.type || 'ADJUST'} • {log.notes || 'Inventory update'}
@@ -392,54 +599,6 @@ export default function BusinessBranchDetailScreen({ navigation, route }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Quick Stock Adjustment Modal */}
-      <Modal visible={!!adjustItem} transparent animationType="slide" onRequestClose={() => setAdjustItem(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Adjust Branch Stock</Text>
-              <TouchableOpacity onPress={() => setAdjustItem(null)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalProduct}>{adjustItem?.name}</Text>
-
-            <Text style={styles.inputLabel}>New Stock Quantity *</Text>
-            <TextInput
-              style={styles.input}
-              value={newQty}
-              onChangeText={setNewQty}
-              keyboardType="numeric"
-              placeholder="0"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            {!!adjustErrors.newQty && <Text style={styles.errText}>{adjustErrors.newQty}</Text>}
-
-            <Text style={styles.inputLabel}>Adjustment Reason *</Text>
-            <TextInput
-              style={styles.input}
-              value={adjustNotes}
-              onChangeText={setAdjustNotes}
-              placeholder="Reason for adjustment"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            {!!adjustErrors.adjustNotes && <Text style={styles.errText}>{adjustErrors.adjustNotes}</Text>}
-
-            <TouchableOpacity
-              style={[styles.submitBtn, savingAdjust && { opacity: 0.7 }]}
-              onPress={handleSaveAdjust}
-              disabled={savingAdjust}
-            >
-              {savingAdjust ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>Update Stock</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

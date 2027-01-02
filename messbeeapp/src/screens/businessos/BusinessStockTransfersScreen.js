@@ -345,9 +345,9 @@ export default function BusinessStockTransfersScreen({ navigation, route }) {
         </View>
         <TouchableOpacity
           style={styles.auditBtn}
-          onPress={() => navigation.navigate('StockAdjustment')}
+          onPress={() => navigation.navigate('BatchManagement')}
         >
-          <Text style={styles.auditBtnText}>Adjust</Text>
+          <Text style={styles.auditBtnText}>Batches</Text>
         </TouchableOpacity>
       </View>
 
@@ -787,14 +787,14 @@ export default function BusinessStockTransfersScreen({ navigation, route }) {
                   <Text style={styles.emptySub}>No transfer or movement logs recorded yet.</Text>
                 ) : (
                   logs.map((l, idx) => {
-                    const delta = Number(l.quantityChange ?? l.change ?? 0);
+                    const delta = Number(l.quantity ?? l.quantityChange ?? l.change ?? 0);
                     return (
                       <View
                         key={l._id || idx}
                         style={[styles.logRow, idx === logs.length - 1 && { borderBottomWidth: 0 }]}
                       >
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.rowTitle}>{l.productId?.name || l.productName || 'Stock Item'}</Text>
+                          <Text style={styles.rowTitle}>{l.product?.name || l.productId?.name || l.productName || 'Stock Item'}</Text>
                           <Text style={styles.rowSub}>{l.notes || l.type || 'Movement'}</Text>
                         </View>
                         <Text style={[styles.deltaVal, { color: delta >= 0 ? COLORS.brand : COLORS.amber }]}>

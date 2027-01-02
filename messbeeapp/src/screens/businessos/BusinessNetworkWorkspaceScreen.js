@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   Share,
@@ -25,6 +24,7 @@ import {
   tenantSettingsService,
 } from '../../services/api';
 import { validateForm } from '../../utils/validation';
+import { sendBillImageInFullChat } from '../../utils/billShare';
 
 const TOKENS = {
   forest: '#0f3d2e',
@@ -316,16 +316,19 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
 
   const handleShareWhatsappBill = async (sale) => {
     const party = sale.customerName || sale.customer?.customerName || 'Customer';
-    const inv = sale.invoiceNumber || 'Invoice';
-    const amt = formatINR(sale.grandTotal ?? sale.totalAmount ?? 0);
-    const link = `https://messbee.com/store/${encodeURIComponent(networkId || 'catalog')}`;
-    try {
-      await Share.share({
-        message: `*MessBee Bill Summary*\nInvoice: ${inv}\nCustomer: ${party}\nTotal: ${amt}\n\nRe-order directly with Zero Commission:\n${link}`,
-      });
-    } catch (err) {
-      console.warn('Share WhatsApp bill error:', err.message);
-    }
+    const inv = sale.invoiceNumber || sale.billNumber || 'Invoice';
+    const billId = sale._id || sale.id;
+    const isSale = !String(inv).toUpperCase().startsWith('PUR');
+    await sendBillImageInFullChat(billId, sale, {
+      isSale,
+      docNumber: inv,
+      partyName: party,
+      partyPhone: sale.customer?.mobile || sale.customerPhone || sale.supplier?.mobile || '',
+      items: sale.products || sale.items || [],
+      grandTotal: Number(sale.grandTotal ?? sale.totalAmount ?? 0),
+      paidAmount: Number(sale.paidAmount ?? 0),
+      navigation,
+    });
   };
 
   const filteredPartners = useMemo(() => {
@@ -438,12 +441,42 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backLink}
-          onPress={() => (activeView ? setActiveView(null) : navigation.goBack())}
+          onPress={() => {
+            if (verifyTarget) setVerifyTarget(null);
+            else if (idModal) setIdModal(false);
+            else if (addMemberModal) setAddMemberModal(false);
+            else if (permTarget) setPermTarget(null);
+            else if (b2bModal) setB2bModal(false);
+            else if (activeView) setActiveView(null);
+            else navigation.goBack();
+          }}
         >
           <Ionicons name="chevron-back" size={16} color={TOKENS.forest} />
-          <Text style={styles.backLinkText}>{activeView ? 'Back to Network' : 'Back to Home'}</Text>
+          <Text style={styles.backLinkText}>
+            {verifyTarget || idModal || addMemberModal || permTarget || b2bModal
+              ? 'Back'
+              : activeView
+              ? 'Back to Network'
+              : 'Back to Home'}
+          </Text>
         </TouchableOpacity>
-        <Text style={styles.title}>{activeMeta ? activeMeta.title : 'Network workspace'}</Text>
+        <Text style={styles.title}>
+          {verifyTarget
+            ? 'Physical Stock Verify'
+            : idModal
+            ? networkId
+              ? 'Update Network ID'
+              : 'Create Network ID'
+            : addMemberModal
+            ? 'Add Team Member'
+            : permTarget
+            ? `Permissions · ${permTarget.name}`
+            : b2bModal
+            ? 'Place B2B Order'
+            : activeMeta
+            ? activeMeta.title
+            : 'Network workspace'}
+        </Text>
         <Text style={styles.sub}>
           {activeMeta
             ? `${activeMeta.sub} · Live workspace`
@@ -456,6 +489,278 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
           <ActivityIndicator size="large" color={TOKENS.forest} />
           <Text style={styles.loaderText}>Loading Network workspace...</Text>
         </View>
+      ) : verifyTarget ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          <View style={styles.sectionCard}>
+            <Text style={styles.modalTitle}>Confirm Physical GRN Receipt</Text>
+            <Text style={styles.modalSub}>
+              Confirm physical receipt for{' '}
+              {verifyTarget?.billNumber || verifyTarget?.invoiceNumber || 'GRN'} to add stock into your
+              inventory.
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, verifying && { opacity: 0.7 }]}
+              onPress={handleConfirmPhysicalVerify}
+              disabled={verifying}
+            >
+              <Text style={styles.primaryBtnText}>
+                {verifying ? 'Verifying...' : 'Confirm Physical Count & Add Stock'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      ) : idModal ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.sectionCard}>
+            <Text style={styles.inputLbl}>Business Handle / ID *</Text>
+            <TextInput
+              style={styles.input}
+              value={draftId}
+              onChangeText={setDraftId}
+              autoCapitalize="none"
+              placeholder="e.g. sharma-traders"
+            />
+            {!!idErrors.draftId && <Text style={styles.errText}>{idErrors.draftId}</Text>}
+
+            <Text style={styles.inputLbl}>Business Tagline (Optional)</Text>
+            <TextInput
+              style={styles.input}
+              value={draftTagline}
+              onChangeText={setDraftTagline}
+              placeholder="Wholesale & Retail Supply"
+            />
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, savingId && { opacity: 0.7 }]}
+              onPress={handleSaveNetworkId}
+              disabled={savingId}
+            >
+              <Text style={styles.primaryBtnText}>{savingId ? 'Saving...' : 'Save Network ID'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      ) : addMemberModal ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.sectionCard}>
+            <Text style={styles.inputLbl}>Full Name *</Text>
+            <TextInput style={styles.input} value={memberName} onChangeText={setMemberName} placeholder="e.g. Priya Mehta" />
+            {!!memberErrors.memberName && <Text style={styles.errText}>{memberErrors.memberName}</Text>}
+
+            <Text style={styles.inputLbl}>Email Address *</Text>
+            <TextInput
+              style={styles.input}
+              value={memberEmail}
+              onChangeText={setMemberEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              placeholder="priya@company.com"
+            />
+            {!!memberErrors.memberEmail && <Text style={styles.errText}>{memberErrors.memberEmail}</Text>}
+
+            <Text style={styles.inputLbl}>Password *</Text>
+            <TextInput
+              style={styles.input}
+              value={memberPassword}
+              onChangeText={setMemberPassword}
+              secureTextEntry
+              placeholder="Min 6 characters"
+            />
+            {!!memberErrors.memberPassword && <Text style={styles.errText}>{memberErrors.memberPassword}</Text>}
+
+            <Text style={styles.inputLbl}>Role</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              {['AGENT', 'MANAGER', 'ADMIN'].map((r) => (
+                <TouchableOpacity
+                  key={r}
+                  style={[styles.roleChip, memberRole === r && styles.roleChipActive]}
+                  onPress={() => setMemberRole(r)}
+                >
+                  <Text style={[styles.roleChipText, memberRole === r && styles.roleChipTextActive]}>{r}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, savingMember && { opacity: 0.7 }]}
+              disabled={savingMember}
+              onPress={async () => {
+                const { isValid, errors } = validateForm({
+                  memberName: { value: memberName, required: true, minLength: 2, label: 'Name' },
+                  memberEmail: { value: memberEmail, required: true, email: true, label: 'Email' },
+                  memberPassword: { value: memberPassword, required: true, minLength: 6, label: 'Password' },
+                });
+                setMemberErrors(errors);
+                if (!isValid) return;
+                setSavingMember(true);
+                try {
+                  await teamService.createUser({
+                    name: memberName.trim(),
+                    email: memberEmail.trim(),
+                    password: memberPassword,
+                    role: memberRole,
+                  });
+                  setAddMemberModal(false);
+                  Alert.alert('Added', `${memberName.trim()} added to team directory.`);
+                  loadWorkspace();
+                } catch (err) {
+                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not add team member.');
+                } finally {
+                  setSavingMember(false);
+                }
+              }}
+            >
+              <Text style={styles.primaryBtnText}>{savingMember ? 'Adding...' : 'Add Member'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      ) : permTarget ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          <View style={styles.sectionCard}>
+            {[
+              'Create bills',
+              'Approve stock transfers',
+              'Verify incoming stock',
+              'Manage products',
+              'View FY ledger',
+            ].map((perm) => {
+              const active = permList.includes(perm);
+              return (
+                <TouchableOpacity
+                  key={perm}
+                  style={styles.listRow}
+                  onPress={() =>
+                    setPermList((prev) =>
+                      prev.includes(perm) ? prev.filter((x) => x !== perm) : [...prev, perm]
+                    )
+                  }
+                >
+                  <Ionicons
+                    name={active ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={active ? TOKENS.forest : TOKENS.muted}
+                  />
+                  <Text style={[styles.listTitle, { flex: 1 }]}>{perm}</Text>
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity
+              style={[styles.primaryBtn, savingPerm && { opacity: 0.7 }]}
+              disabled={savingPerm}
+              onPress={async () => {
+                setSavingPerm(true);
+                try {
+                  await teamService.updateUser(permTarget._id, { permissions: permList });
+                  setPermTarget(null);
+                  Alert.alert('Saved', 'Permissions updated.');
+                  loadWorkspace();
+                } catch (err) {
+                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not update permissions.');
+                } finally {
+                  setSavingPerm(false);
+                }
+              }}
+            >
+              <Text style={styles.primaryBtnText}>{savingPerm ? 'Saving...' : 'Save Permissions'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      ) : b2bModal ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.sectionCard}>
+            <Text style={styles.inputLbl}>Order Type</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              {[
+                { key: 'outbound', label: 'Buyer PO (To Supplier)' },
+                { key: 'inbound', label: 'Supplier Inbox Request' },
+              ].map((d) => (
+                <TouchableOpacity
+                  key={d.key}
+                  style={[styles.roleChip, b2bDirection === d.key && styles.roleChipActive]}
+                  onPress={() => setB2bDirection(d.key)}
+                >
+                  <Text style={[styles.roleChipText, b2bDirection === d.key && styles.roleChipTextActive]}>
+                    {d.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.inputLbl}>Supplier / Partner</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+              {suppliers.map((sup) => {
+                const active = (b2bSupplier?._id || b2bSupplier?.id) === (sup._id || sup.id);
+                return (
+                  <TouchableOpacity
+                    key={sup._id || sup.id}
+                    style={[styles.fyChip, active && styles.fyChipActive]}
+                    onPress={() => setB2bSupplier(sup)}
+                  >
+                    <Text style={[styles.fyChipText, active && styles.fyChipTextActive]}>
+                      {sup.companyName || sup.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <Text style={styles.inputLbl}>Select Product SKU *</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+              {products.slice(0, 15).map((p) => {
+                const active = (b2bProduct?._id || b2bProduct?.id) === (p._id || p.id);
+                return (
+                  <TouchableOpacity
+                    key={p._id || p.id}
+                    style={[styles.fyChip, active && styles.fyChipActive]}
+                    onPress={() => setB2bProduct(p)}
+                  >
+                    <Text style={[styles.fyChipText, active && styles.fyChipTextActive]}>{p.name}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            {!!b2bErrors.product && <Text style={styles.errText}>{b2bErrors.product}</Text>}
+
+            <Text style={styles.inputLbl}>Quantity *</Text>
+            <TextInput style={styles.input} value={b2bQty} onChangeText={setB2bQty} keyboardType="numeric" />
+            {!!b2bErrors.b2bQty && <Text style={styles.errText}>{b2bErrors.b2bQty}</Text>}
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, savingB2b && { opacity: 0.7 }]}
+              disabled={savingB2b}
+              onPress={async () => {
+                const { isValid, errors } = validateForm({
+                  b2bQty: { value: b2bQty, required: true, number: true, min: 1, label: 'Quantity' },
+                });
+                if (!b2bProduct) {
+                  setB2bErrors({ ...errors, product: 'Select a product SKU.' });
+                  return;
+                }
+                setB2bErrors(errors);
+                if (!isValid) return;
+                setSavingB2b(true);
+                try {
+                  await businessOsService.createB2bOrder({
+                    direction: b2bDirection,
+                    supplierId: b2bSupplier?._id || b2bSupplier?.id,
+                    supplierName: b2bSupplier?.companyName || b2bSupplier?.name || businessName,
+                    productId: b2bProduct._id || b2bProduct.id,
+                    productName: b2bProduct.name,
+                    quantity: Number(b2bQty),
+                  });
+                  setB2bModal(false);
+                  Alert.alert('Order Placed', 'B2B Network Order saved.');
+                  loadWorkspace();
+                } catch (err) {
+                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not place B2B order.');
+                } finally {
+                  setSavingB2b(false);
+                }
+              }}
+            >
+              <Text style={styles.primaryBtnText}>{savingB2b ? 'Placing...' : 'Submit B2B Order'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : !activeView ? (
         /* NETWORK HOME */
         <ScrollView
@@ -803,19 +1108,40 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
                             <Text style={{ fontSize: 15, fontWeight: '900', color: TOKENS.ink }}>
                               {formatINR(b.amount)}
                             </Text>
-                            <TouchableOpacity
-                              style={{
-                                borderWidth: 1,
-                                borderColor: TOKENS.line,
-                                backgroundColor: TOKENS.white,
-                                borderRadius: 10,
-                                paddingHorizontal: 12,
-                                paddingVertical: 6,
-                              }}
-                              onPress={() => handleShareWhatsappBill(b.raw)}
-                            >
-                              <Text style={{ fontSize: 12, fontWeight: '800', color: TOKENS.ink }}>Share bill</Text>
-                            </TouchableOpacity>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <TouchableOpacity
+                                style={{
+                                  borderWidth: 1,
+                                  borderColor: TOKENS.line,
+                                  backgroundColor: TOKENS.white,
+                                  borderRadius: 10,
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 6,
+                                }}
+                                onPress={() =>
+                                  navigation.navigate('BusinessBillDetail', {
+                                    billType: String(b.id).startsWith('p-') ? 'purchase' : 'sale',
+                                    billId: b.raw?._id || b.raw?.id,
+                                    billData: b.raw,
+                                  })
+                                }
+                              >
+                                <Text style={{ fontSize: 12, fontWeight: '800', color: TOKENS.forest }}>PDF / View</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={{
+                                  borderWidth: 1,
+                                  borderColor: TOKENS.line,
+                                  backgroundColor: TOKENS.white,
+                                  borderRadius: 10,
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 6,
+                                }}
+                                onPress={() => handleShareWhatsappBill(b.raw)}
+                              >
+                                <Text style={{ fontSize: 12, fontWeight: '800', color: TOKENS.ink }}>Share bill</Text>
+                              </TouchableOpacity>
+                            </View>
                           </View>
                         </View>
                       ))}
@@ -867,6 +1193,31 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
                     );
                   })}
                 </ScrollView>
+                {previewUserId !== 'owner' && (() => {
+                  const previewMember = team.find((m, idx) => (m._id || `m-${idx}`) === previewUserId);
+                  if (!previewMember) return null;
+                  const effectivePerms =
+                    Array.isArray(previewMember.permissions) && previewMember.permissions.length > 0
+                      ? previewMember.permissions
+                      : previewMember.role === 'ADMIN' || previewMember.role === 'admin'
+                      ? ['Create bills', 'Approve stock transfers', 'Verify incoming stock']
+                      : ['Create bills'];
+                  return (
+                    <View style={{ marginTop: 12, backgroundColor: TOKENS.mintSoft, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#bbf7d0' }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: TOKENS.forest }}>
+                          Previewing as {previewMember.name} ({previewMember.role || 'Staff'})
+                        </Text>
+                        <TouchableOpacity onPress={() => setPreviewUserId('owner')}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: TOKENS.forest }}>Reset</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={{ fontSize: 11.5, color: TOKENS.ink, marginTop: 4 }}>
+                        Allowed controls: {effectivePerms.join(' • ')}
+                      </Text>
+                    </View>
+                  );
+                })()}
               </View>
 
               <View style={styles.sectionCard}>
@@ -1075,14 +1426,35 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
                   <View style={{ marginTop: 10 }}>
                     {sales.slice(0, 15).map((s, idx) => (
                       <View key={s._id || idx} style={styles.listRow}>
-                        <View style={{ flex: 1 }}>
+                        <TouchableOpacity
+                          style={{ flex: 1 }}
+                          onPress={() =>
+                            navigation.navigate('BusinessBillDetail', {
+                              billType: 'sale',
+                              billId: s._id || s.id,
+                              billData: s,
+                            })
+                          }
+                        >
                           <Text style={styles.listTitle}>{s.invoiceNumber || `INV-${idx + 1}`}</Text>
                           <Text style={styles.listSub}>
                             {s.customer?.customerName || s.customerName || 'Customer'} · {formatINR(s.grandTotal ?? s.totalAmount ?? 0)}
                           </Text>
-                        </View>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.verifyBtn, { backgroundColor: TOKENS.mintSoft, marginRight: 6 }]}
+                          onPress={() =>
+                            navigation.navigate('BusinessBillDetail', {
+                              billType: 'sale',
+                              billId: s._id || s.id,
+                              billData: s,
+                            })
+                          }
+                        >
+                          <Text style={[styles.verifyBtnText, { color: TOKENS.forest }]}>PDF / IMG</Text>
+                        </TouchableOpacity>
                         <TouchableOpacity style={styles.verifyBtn} onPress={() => handleShareWhatsappBill(s)}>
-                          <Text style={styles.verifyBtnText}>Share bill</Text>
+                          <Text style={styles.verifyBtnText}>Share</Text>
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -1095,307 +1467,6 @@ export default function BusinessNetworkWorkspaceScreen({ navigation }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Physical Stock Verify Confirmation Modal */}
-      <Modal visible={!!verifyTarget} transparent animationType="slide" onRequestClose={() => setVerifyTarget(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Physical Stock Verify</Text>
-              <TouchableOpacity onPress={() => setVerifyTarget(null)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalSub}>
-              Confirm physical receipt for {verifyTarget?.billNumber || verifyTarget?.invoiceNumber || 'GRN'} to add stock into your inventory.
-            </Text>
-            <TouchableOpacity
-              style={[styles.primaryBtn, verifying && { opacity: 0.7 }]}
-              onPress={handleConfirmPhysicalVerify}
-              disabled={verifying}
-            >
-              <Text style={styles.primaryBtnText}>{verifying ? 'Verifying...' : 'Confirm Physical Count & Add Stock'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Create / Edit Network ID Modal */}
-      <Modal visible={idModal} transparent animationType="slide" onRequestClose={() => setIdModal(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>{networkId ? 'Update MessBee Network ID' : 'Create MessBee Network ID'}</Text>
-              <TouchableOpacity onPress={() => setIdModal(false)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.inputLbl}>Business Handle / ID *</Text>
-            <TextInput
-              style={styles.input}
-              value={draftId}
-              onChangeText={setDraftId}
-              autoCapitalize="none"
-              placeholder="e.g. sharma-traders"
-            />
-            {!!idErrors.draftId && <Text style={styles.errText}>{idErrors.draftId}</Text>}
-
-            <Text style={styles.inputLbl}>Business Tagline (Optional)</Text>
-            <TextInput
-              style={styles.input}
-              value={draftTagline}
-              onChangeText={setDraftTagline}
-              placeholder="Wholesale & Retail Supply"
-            />
-
-            <TouchableOpacity
-              style={[styles.primaryBtn, savingId && { opacity: 0.7 }]}
-              onPress={handleSaveNetworkId}
-              disabled={savingId}
-            >
-              <Text style={styles.primaryBtnText}>{savingId ? 'Saving...' : 'Save Network ID'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Add Team Member Modal */}
-      <Modal visible={addMemberModal} transparent animationType="slide" onRequestClose={() => setAddMemberModal(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Add Team Member</Text>
-              <TouchableOpacity onPress={() => setAddMemberModal(false)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.inputLbl}>Full Name *</Text>
-            <TextInput style={styles.input} value={memberName} onChangeText={setMemberName} placeholder="e.g. Priya Mehta" />
-            {!!memberErrors.memberName && <Text style={styles.errText}>{memberErrors.memberName}</Text>}
-
-            <Text style={styles.inputLbl}>Email Address *</Text>
-            <TextInput style={styles.input} value={memberEmail} onChangeText={setMemberEmail} keyboardType="email-address" autoCapitalize="none" placeholder="priya@company.com" />
-            {!!memberErrors.memberEmail && <Text style={styles.errText}>{memberErrors.memberEmail}</Text>}
-
-            <Text style={styles.inputLbl}>Password *</Text>
-            <TextInput style={styles.input} value={memberPassword} onChangeText={setMemberPassword} secureTextEntry placeholder="Min 6 characters" />
-            {!!memberErrors.memberPassword && <Text style={styles.errText}>{memberErrors.memberPassword}</Text>}
-
-            <Text style={styles.inputLbl}>Role</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-              {['AGENT', 'MANAGER', 'ADMIN'].map((r) => (
-                <TouchableOpacity
-                  key={r}
-                  style={[styles.roleChip, memberRole === r && styles.roleChipActive]}
-                  onPress={() => setMemberRole(r)}
-                >
-                  <Text style={[styles.roleChipText, memberRole === r && styles.roleChipTextActive]}>{r}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <TouchableOpacity
-              style={[styles.primaryBtn, savingMember && { opacity: 0.7 }]}
-              disabled={savingMember}
-              onPress={async () => {
-                const { isValid, errors } = validateForm({
-                  memberName: { value: memberName, required: true, minLength: 2, label: 'Name' },
-                  memberEmail: { value: memberEmail, required: true, email: true, label: 'Email' },
-                  memberPassword: { value: memberPassword, required: true, minLength: 6, label: 'Password' },
-                });
-                setMemberErrors(errors);
-                if (!isValid) return;
-                setSavingMember(true);
-                try {
-                  await teamService.createUser({
-                    name: memberName.trim(),
-                    email: memberEmail.trim(),
-                    password: memberPassword,
-                    role: memberRole,
-                  });
-                  setAddMemberModal(false);
-                  Alert.alert('Added', `${memberName.trim()} added to team directory.`);
-                  loadWorkspace();
-                } catch (err) {
-                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not add team member.');
-                } finally {
-                  setSavingMember(false);
-                }
-              }}
-            >
-              <Text style={styles.primaryBtnText}>{savingMember ? 'Adding...' : 'Add Member'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Edit Permissions Modal */}
-      <Modal visible={!!permTarget} transparent animationType="slide" onRequestClose={() => setPermTarget(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Edit Permissions · {permTarget?.name}</Text>
-              <TouchableOpacity onPress={() => setPermTarget(null)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-            {[
-              'Create bills',
-              'Approve stock transfers',
-              'Verify incoming stock',
-              'Manage products',
-              'View FY ledger',
-            ].map((perm) => {
-              const active = permList.includes(perm);
-              return (
-                <TouchableOpacity
-                  key={perm}
-                  style={styles.listRow}
-                  onPress={() =>
-                    setPermList((prev) =>
-                      prev.includes(perm) ? prev.filter((x) => x !== perm) : [...prev, perm]
-                    )
-                  }
-                >
-                  <Ionicons
-                    name={active ? 'checkbox' : 'square-outline'}
-                    size={20}
-                    color={active ? TOKENS.forest : TOKENS.muted}
-                  />
-                  <Text style={[styles.listTitle, { flex: 1 }]}>{perm}</Text>
-                </TouchableOpacity>
-              );
-            })}
-            <TouchableOpacity
-              style={[styles.primaryBtn, savingPerm && { opacity: 0.7 }]}
-              disabled={savingPerm}
-              onPress={async () => {
-                if (!permTarget) return;
-                setSavingPerm(true);
-                try {
-                  await teamService.updateUser(permTarget._id, { permissions: permList });
-                  setPermTarget(null);
-                  Alert.alert('Saved', 'Permissions updated.');
-                  loadWorkspace();
-                } catch (err) {
-                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not update permissions.');
-                } finally {
-                  setSavingPerm(false);
-                }
-              }}
-            >
-              <Text style={styles.primaryBtnText}>{savingPerm ? 'Saving...' : 'Save Permissions'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Place B2B Network Order Modal */}
-      <Modal visible={b2bModal} transparent animationType="slide" onRequestClose={() => setB2bModal(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHead}>
-              <Text style={styles.modalTitle}>Place B2B Network Order</Text>
-              <TouchableOpacity onPress={() => setB2bModal(false)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inputLbl}>Order Type</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-              {[
-                { key: 'outbound', label: 'Buyer PO (To Supplier)' },
-                { key: 'inbound', label: 'Supplier Inbox Request' },
-              ].map((d) => (
-                <TouchableOpacity
-                  key={d.key}
-                  style={[styles.roleChip, b2bDirection === d.key && styles.roleChipActive]}
-                  onPress={() => setB2bDirection(d.key)}
-                >
-                  <Text style={[styles.roleChipText, b2bDirection === d.key && styles.roleChipTextActive]}>
-                    {d.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.inputLbl}>Supplier / Partner</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
-              {suppliers.map((sup) => {
-                const active = (b2bSupplier?._id || b2bSupplier?.id) === (sup._id || sup.id);
-                return (
-                  <TouchableOpacity
-                    key={sup._id || sup.id}
-                    style={[styles.fyChip, active && styles.fyChipActive]}
-                    onPress={() => setB2bSupplier(sup)}
-                  >
-                    <Text style={[styles.fyChipText, active && styles.fyChipTextActive]}>
-                      {sup.companyName || sup.name}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            <Text style={styles.inputLbl}>Select Product SKU *</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
-              {products.slice(0, 15).map((p) => {
-                const active = (b2bProduct?._id || b2bProduct?.id) === (p._id || p.id);
-                return (
-                  <TouchableOpacity
-                    key={p._id || p.id}
-                    style={[styles.fyChip, active && styles.fyChipActive]}
-                    onPress={() => setB2bProduct(p)}
-                  >
-                    <Text style={[styles.fyChipText, active && styles.fyChipTextActive]}>{p.name}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            {!!b2bErrors.product && <Text style={styles.errText}>{b2bErrors.product}</Text>}
-
-            <Text style={styles.inputLbl}>Quantity *</Text>
-            <TextInput style={styles.input} value={b2bQty} onChangeText={setB2bQty} keyboardType="numeric" />
-            {!!b2bErrors.b2bQty && <Text style={styles.errText}>{b2bErrors.b2bQty}</Text>}
-
-            <TouchableOpacity
-              style={[styles.primaryBtn, savingB2b && { opacity: 0.7 }]}
-              disabled={savingB2b}
-              onPress={async () => {
-                const { isValid, errors } = validateForm({
-                  b2bQty: { value: b2bQty, required: true, number: true, min: 1, label: 'Quantity' },
-                });
-                if (!b2bProduct) {
-                  setB2bErrors({ ...errors, product: 'Select a product SKU.' });
-                  return;
-                }
-                setB2bErrors(errors);
-                if (!isValid) return;
-                setSavingB2b(true);
-                try {
-                  await businessOsService.createB2bOrder({
-                    direction: b2bDirection,
-                    supplierId: b2bSupplier?._id || b2bSupplier?.id,
-                    supplierName: b2bSupplier?.companyName || b2bSupplier?.name || businessName,
-                    productId: b2bProduct._id || b2bProduct.id,
-                    productName: b2bProduct.name,
-                    quantity: Number(b2bQty),
-                  });
-                  setB2bModal(false);
-                  Alert.alert('Order Placed', 'B2B Network Order saved.');
-                  loadWorkspace();
-                } catch (err) {
-                  Alert.alert('Failed', err?.response?.data?.message || err.message || 'Could not place B2B order.');
-                } finally {
-                  setSavingB2b(false);
-                }
-              }}
-            >
-              <Text style={styles.primaryBtnText}>{savingB2b ? 'Placing...' : 'Submit B2B Order'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

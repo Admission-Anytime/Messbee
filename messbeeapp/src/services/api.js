@@ -1094,6 +1094,17 @@ export const commerceService = {
   },
 };
 
+export const productMasterService = {
+  getMasterConfig: async () => {
+    const { data } = await api.get('/products/master');
+    return data?.data || data;
+  },
+  saveMasterConfig: async (payload) => {
+    const { data } = await api.put('/products/master', payload);
+    return data?.data || data;
+  },
+};
+
 // ==================== NOTIFICATION SERVICE (Real DB / API) ====================
 export const notificationService = {
   getNotifications: async (page = 1, limit = 20, isRead = null) => {
@@ -1414,6 +1425,15 @@ export const reportsService = {
       return null;
     }
   },
+
+  getInventoryReport: async () => {
+    try {
+      const { data } = await api.get('/reports/inventory');
+      return data?.data || data;
+    } catch (err) {
+      return null;
+    }
+  },
 };
 
 // ==================== SUPPLIERS & PURCHASES SERVICE (Real DB / API) ====================
@@ -1621,6 +1641,16 @@ export const warehouseService = {
     const { data } = await api.post('/warehouses', payload);
     return data?.data || data;
   },
+
+  updateWarehouse: async (id, payload) => {
+    const { data } = await api.put(`/warehouses/${id}`, payload);
+    return data?.data || data;
+  },
+
+  deleteWarehouse: async (id) => {
+    const { data } = await api.delete(`/warehouses/${id}`);
+    return data;
+  },
 };
 
 // ==================== BUSINESS OS & MESSBEE NETWORK SERVICE ====================
@@ -1785,15 +1815,30 @@ export const stockTransferService = {
 };
 
 export const batchService = {
-  getBatches: async (productId = null) => {
+  getBatches: async (paramsOrProductId = null) => {
     try {
-      const url = productId ? `/batches?productId=${productId}` : '/batches';
-      const { data } = await api.get(url);
+      const params =
+        typeof paramsOrProductId === 'string' && paramsOrProductId
+          ? { productId: paramsOrProductId }
+          : paramsOrProductId && typeof paramsOrProductId === 'object'
+          ? paramsOrProductId
+          : {};
+      const { data } = await api.get('/batches', { params: { limit: 100, ...params } });
       return data?.data || (Array.isArray(data) ? data : []);
     } catch (err) {
       console.warn('batchService.getBatches error:', err.message);
       return [];
     }
+  },
+
+  createBatch: async (payload) => {
+    const { data } = await api.post('/batches', payload);
+    return data?.data || data;
+  },
+
+  adjustBatch: async (id, quantity) => {
+    const { data } = await api.put(`/batches/${id}/adjust`, { quantity: Number(quantity) });
+    return data?.data || data;
   },
 
   getExpirySummary: async () => {
@@ -1803,6 +1848,92 @@ export const batchService = {
     } catch (err) {
       return null;
     }
+  },
+};
+
+export const stockCountService = {
+  getCounts: async (params = {}) => {
+    const { data } = await api.get('/stock-counts', { params: { limit: 50, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createCount: async (payload) => {
+    const { data } = await api.post('/stock-counts', payload);
+    return data?.data || data;
+  },
+
+  updateCountItem: async (id, itemId, payload) => {
+    const { data } = await api.put(`/stock-counts/${id}/items/${itemId}`, payload);
+    return data?.data || data;
+  },
+
+  postCount: async (id) => {
+    const { data } = await api.post(`/stock-counts/${id}/post`, {});
+    return data?.data || data;
+  },
+
+  cancelCount: async (id) => {
+    const { data } = await api.post(`/stock-counts/${id}/cancel`, {});
+    return data?.data || data;
+  },
+};
+
+export const salesWorkflowService = {
+  getOrders: async (params = {}) => {
+    const { data } = await api.get('/sales-workflow/orders', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createOrder: async (payload) => {
+    const { data } = await api.post('/sales-workflow/orders', payload);
+    return data?.data || data;
+  },
+
+  approveOrder: async (id) => {
+    const { data } = await api.post(`/sales-workflow/orders/${id}/approve`, {});
+    return data?.data || data;
+  },
+
+  cancelOrder: async (id) => {
+    const { data } = await api.post(`/sales-workflow/orders/${id}/cancel`, {});
+    return data?.data || data;
+  },
+
+  getDeliveries: async (params = {}) => {
+    const { data } = await api.get('/sales-workflow/deliveries', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createDelivery: async (payload) => {
+    const { data } = await api.post('/sales-workflow/deliveries', payload);
+    return data?.data || data;
+  },
+
+  getReturns: async (params = {}) => {
+    const { data } = await api.get('/sales-workflow/returns', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createReturn: async (payload) => {
+    const { data } = await api.post('/sales-workflow/returns', payload);
+    return data?.data || data;
+  },
+};
+
+export const customerFinanceService = {
+  getOutstanding: async () => {
+    const { data } = await api.get('/customer-finance/outstanding');
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  getReceipts: async (params = {}) => {
+    const { data } = await api.get('/customer-finance/receipts', { params: { limit: 100, ...params } });
+    return data?.data || (Array.isArray(data) ? data : []);
+  },
+
+  createReceipt: async (payload) => {
+    const { data } = await api.post('/customer-finance/receipts', payload);
+    return data?.data || data;
   },
 };
 

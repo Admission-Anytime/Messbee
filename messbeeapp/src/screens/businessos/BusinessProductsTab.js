@@ -102,9 +102,15 @@ export default function BusinessProductsTab({
       for (const id of changedIds) {
         const d = draftEdits[id];
         const prodUpdate = {};
-        if (d.price !== undefined) prodUpdate.price = Number(d.price);
+        if (d.price !== undefined) {
+          prodUpdate.price = Number(d.price);
+          prodUpdate.sellingPrice = Number(d.price);
+        }
         if (d.wholesalePrice !== undefined) prodUpdate.wholesalePrice = Number(d.wholesalePrice);
-        if (d.isActive !== undefined) prodUpdate.isActive = d.isActive;
+        if (d.isActive !== undefined) {
+          prodUpdate.isActive = d.isActive;
+          prodUpdate.status = d.isActive ? 'active' : 'inactive';
+        }
         if (Object.keys(prodUpdate).length > 0) {
           await commerceService.updateProduct(id, prodUpdate);
         }
@@ -238,7 +244,7 @@ export default function BusinessProductsTab({
           const price = Number(item.price ?? item.sellingPrice ?? 0);
           const isLow = qty > 0 && qty <= min;
           const isOut = qty <= 0;
-          const isActive = item.isActive !== false;
+          const isActive = item.status !== 'inactive' && item.isActive !== false;
 
           if (bulkMode) {
             const draft = draftEdits[id] || {};
@@ -310,6 +316,28 @@ export default function BusinessProductsTab({
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.editBtn} onPress={() => onOpenEditProduct(item)}>
                   <Text style={styles.editBtnText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ padding: 6, borderRadius: 8, backgroundColor: TOKENS.redBg }}
+                  onPress={() =>
+                    Alert.alert('Delete Product?', `Remove "${item.name}" from catalog?`, [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: async () => {
+                          try {
+                            await commerceService.deleteProduct(id);
+                            onRefresh();
+                          } catch (err) {
+                            Alert.alert('Delete Failed', err?.response?.data?.message || err.message);
+                          }
+                        },
+                      },
+                    ])
+                  }
+                >
+                  <Ionicons name="trash-outline" size={14} color={TOKENS.redText} />
                 </TouchableOpacity>
                 <Switch
                   value={isActive}
