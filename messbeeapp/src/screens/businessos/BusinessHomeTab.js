@@ -137,7 +137,7 @@ export default function BusinessHomeTab({
     () =>
       sales.filter((s) => {
         const st = String(s.paymentStatus || '').toLowerCase();
-        return st === 'unpaid' || st === 'pending' || st === 'partial';
+        return st === 'unpaid' || st === 'pending' || st === 'partial' || st === 'partially_paid';
       }).length,
     [sales]
   );
@@ -213,7 +213,7 @@ export default function BusinessHomeTab({
           </Text>
           <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
             <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#92400e' }}>
-              {purchases.length} awaiting &gt;
+              {purchases.filter((p) => String(p.status || '').toLowerCase() !== 'verified').length} awaiting &gt;
             </Text>
           </View>
         </View>
@@ -341,7 +341,7 @@ export default function BusinessHomeTab({
             {skuPreview.map((p) => {
               const qty = Number(p.stock ?? p.currentStock ?? 0);
               const price = Number(p.price ?? p.sellingPrice ?? 0);
-              const isActive = p.isActive !== false;
+              const isActive = p.status !== 'inactive' && p.isActive !== false;
               return (
                 <View key={p._id || p.id} style={styles.skuCard}>
                   <TouchableOpacity onPress={() => onOpenProductDetails && onOpenProductDetails(p)}>

@@ -47,9 +47,10 @@ export default function InventoryDetailsScreen({ route, navigation }) {
 
       let sold = 0;
       (Array.isArray(salesRes) ? salesRes : []).forEach((s) => {
-        (s.items || []).forEach((it) => {
+        const lineItems = Array.isArray(s.products) ? s.products : Array.isArray(s.items) ? s.items : [];
+        lineItems.forEach((it) => {
           const matchId = pid && String(it.product?._id || it.product || '') === pid;
-          const matchName = pname && String(it.name || it.productName || '').toLowerCase() === pname;
+          const matchName = pname && String(it.product?.name || it.name || it.productName || '').toLowerCase() === pname;
           if (matchId || matchName) sold += Number(it.quantity || 1);
         });
       });
@@ -163,7 +164,13 @@ export default function InventoryDetailsScreen({ route, navigation }) {
             <Text style={styles.emptyText}>No stock movement logs recorded for this product yet.</Text>
           ) : (
             logs.slice(0, 10).map((log, idx) => {
-              const delta = Number(log.quantityChange ?? (log.newStock - log.previousStock) ?? 0);
+              const rawDelta =
+                log.quantity ??
+                log.quantityChange ??
+                (log.newStock !== undefined && log.previousStock !== undefined
+                  ? Number(log.newStock) - Number(log.previousStock)
+                  : 0);
+              const delta = Number.isFinite(Number(rawDelta)) ? Number(rawDelta) : 0;
               const isPos = delta >= 0;
               return (
                 <View key={log._id || idx} style={styles.logRow}>

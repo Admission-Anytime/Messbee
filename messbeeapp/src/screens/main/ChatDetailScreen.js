@@ -1139,6 +1139,60 @@ export default function ChatDetailScreen({ route, navigation }) {
         </TouchableOpacity>
       </View>
 
+      {!!route.params?.pendingBillPreview && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: '#E6F4ED',
+            borderBottomWidth: 1,
+            borderBottomColor: '#BBF7D0',
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+          }}
+        >
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              backgroundColor: '#0F3D2E',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="receipt-outline" size={18} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F3D2E' }} numberOfLines={1}>
+              {route.params.pendingBillPreview.docNumber} • ₹
+              {Number(route.params.pendingBillPreview.grandTotal || 0).toLocaleString('en-IN')}
+            </Text>
+            <Text style={{ fontSize: 11, color: '#166534' }} numberOfLines={1}>
+              {route.params.pendingBillPreview.imageUrl
+                ? 'Invoice PNG sent to WhatsApp chat'
+                : 'Tax Invoice shared • Tap to preview / PDF'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={{
+              backgroundColor: '#0F3D2E',
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 8,
+            }}
+            onPress={() =>
+              navigation.navigate('BusinessBillPreview', {
+                ...route.params.pendingBillPreview,
+              })
+            }
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>Full Invoice</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior="padding"

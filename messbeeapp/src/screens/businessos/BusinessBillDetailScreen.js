@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   Share,
@@ -20,6 +19,7 @@ import {
 } from '../../services/api';
 import {
   downloadBillDocument,
+  openBillPreviewScreen,
   sendBillImageInFullChat,
   shareBillSummary,
 } from '../../utils/billShare';
@@ -125,23 +125,33 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
   const party = useMemo(() => {
     if (!bill) return { name: 'Walk-in Party', phone: '', email: '', gstin: '', address: '', id: null };
     if (isSale) {
-      const c = bill.customerId && typeof bill.customerId === 'object' ? bill.customerId : {};
+      const c =
+        bill.customer && typeof bill.customer === 'object'
+          ? bill.customer
+          : bill.customerId && typeof bill.customerId === 'object'
+          ? bill.customerId
+          : {};
       return {
-        id: c._id || (typeof bill.customerId === 'string' ? bill.customerId : null),
-        name: bill.customerName || c.name || 'Walk-in Customer',
-        phone: bill.customerPhone || c.phone || '',
+        id: c._id || (typeof bill.customer === 'string' ? bill.customer : typeof bill.customerId === 'string' ? bill.customerId : null),
+        name: bill.customerName || c.customerName || c.name || 'Walk-in Customer',
+        phone: bill.customerPhone || c.mobile || c.phone || '',
         email: bill.customerEmail || c.email || '',
-        gstin: bill.customerGstin || c.gstin || '',
+        gstin: bill.customerGstin || c.gstNumber || c.gstin || '',
         address: bill.billingAddress || c.address || '',
       };
     }
-    const s = bill.supplierId && typeof bill.supplierId === 'object' ? bill.supplierId : {};
+    const s =
+      bill.supplier && typeof bill.supplier === 'object'
+        ? bill.supplier
+        : bill.supplierId && typeof bill.supplierId === 'object'
+        ? bill.supplierId
+        : {};
     return {
-      id: s._id || (typeof bill.supplierId === 'string' ? bill.supplierId : null),
-      name: bill.supplierName || s.name || s.companyName || 'Supplier',
-      phone: bill.supplierPhone || s.phone || '',
+      id: s._id || (typeof bill.supplier === 'string' ? bill.supplier : typeof bill.supplierId === 'string' ? bill.supplierId : null),
+      name: bill.supplierName || s.companyName || s.contactPerson || s.name || 'Supplier',
+      phone: bill.supplierPhone || s.mobile || s.phone || '',
       email: bill.supplierEmail || s.email || '',
-      gstin: bill.supplierGstin || s.gstin || '',
+      gstin: bill.supplierGstin || s.gstNumber || s.gstin || '',
       address: s.address || '',
     };
   }, [bill, isSale]);
@@ -158,27 +168,50 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
       return { subtotal: 0, tax: 0, discount: 0, freight: 0, grandTotal: 0, paid: 0, balance: 0 };
     }
     const grandTotal = Number(bill.grandTotal ?? bill.totalAmount ?? bill.amount ?? 0);
-    const subtotal = Number(bill.subtotal ?? bill.taxableAmount ?? grandTotal);
-    const tax = Number(bill.totalGst ?? bill.taxAmount ?? bill.gstAmount ?? 0);
-    const discount = Number(bill.totalDiscount ?? bill.discountAmount ?? 0);
-    const freight = Number(bill.freightCharges ?? bill.shippingCharges ?? 0);
+    let computedTax = 0;
+    let computedSub = 0;
+    let computedDisc = 0;
+    items.forEach((it) => {
+      const qty = Number(it.quantity ?? it.qty ?? 1);
+      const unitRate = Number(it.sellingPrice ?? it.unitPrice ?? it.price ?? it.purchasePrice ?? 0);
+      const disc = Number(it.discount ?? 0);
+      const gstPct = Number(it.gst ?? it.gstRate ?? it.taxRate ?? 0);
+      const lineSub = Math.max(0, qty * unitRate - disc);
+      computedSub += lineSub;
+      computedDisc += disc;
+      computedTax += (lineSub * gstPct) / 100;
+    });
+    const hasTopTax = bill.totalGst !== undefined || bill.taxAmount !== undefined || bill.gstAmount !== undefined;
+    const tax = hasTopTax ? Number(bill.totalGst ?? bill.taxAmount ?? bill.gstAmount ?? 0) : Math.round(computedTax * 100) / 100;
+    const subtotal =
+      bill.subtotal !== undefined || bill.taxableAmount !== undefined
+        ? Number(bill.subtotal ?? bill.taxableAmount ?? grandTotal)
+        : computedSub > 0
+        ? Math.round(computedSub * 100) / 100
+        : grandTotal;
+    const discount = Number(bill.totalDiscount ?? bill.discountAmount ?? computedDisc);
+    const freight = Number(bill.freight ?? bill.freightCharges ?? bill.shippingCharges ?? 0);
     const paid = Number(
       bill.paidAmount ?? (String(bill.paymentStatus || '').toLowerCase() === 'paid' ? grandTotal : 0)
     );
     const balance = Math.max(0, grandTotal - paid);
     return { subtotal, tax, discount, freight, grandTotal, paid, balance };
-  }, [bill]);
+  }, [bill, items]);
 
   const statusMeta = useMemo(() => {
     const raw = String(bill?.paymentStatus || bill?.status || 'Completed').toLowerCase();
-    if (raw.includes('paid') || raw.includes('completed') || raw.includes('received')) {
-      return { label: bill?.paymentStatus || 'Paid', bg: COLORS.brandSoft, color: COLORS.brand };
+    if (raw.includes('unpaid') || raw.includes('cancel') || raw.includes('overdue')) {
+      return { label: bill?.paymentStatus || 'Unpaid', bg: COLORS.redSoft, color: COLORS.red };
     }
     if (raw.includes('partial') || raw.includes('pending')) {
-      return { label: bill?.paymentStatus || 'Pending', bg: COLORS.amberSoft, color: COLORS.amber };
+      return {
+        label: raw === 'partially_paid' ? 'Partially Paid' : bill?.paymentStatus || 'Pending',
+        bg: COLORS.amberSoft,
+        color: COLORS.amber,
+      };
     }
-    if (raw.includes('cancel') || raw.includes('overdue') || raw.includes('unpaid')) {
-      return { label: bill?.paymentStatus || 'Unpaid', bg: COLORS.redSoft, color: COLORS.red };
+    if (raw.includes('paid') || raw.includes('completed') || raw.includes('received') || raw.includes('verified')) {
+      return { label: bill?.paymentStatus || 'Paid', bg: COLORS.brandSoft, color: COLORS.brand };
     }
     return { label: bill?.paymentStatus || bill?.status || 'Recorded', bg: COLORS.blueSoft, color: COLORS.blue };
   }, [bill]);
@@ -194,7 +227,13 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
     grandTotal: totals.grandTotal,
     paidAmount: totals.paid,
     statusLabel: statusMeta.label,
+    navigation,
   });
+
+  const handleOpenPreview = () => {
+    if (!bill) return;
+    openBillPreviewScreen(bill._id || bill.id || billId, bill, getShareOpts());
+  };
 
   const handleShareBill = async () => {
     if (!bill) return;
@@ -277,19 +316,30 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (payModalVisible ? setPayModalVisible(false) : navigation.goBack())}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerEyebrow}>{isSale ? 'SALES INVOICE' : 'PURCHASE BILL'}</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>{docNumber}</Text>
+          <Text style={styles.headerEyebrow}>
+            {payModalVisible ? 'SETTLEMENT PAYMENT' : isSale ? 'SALES INVOICE' : 'PURCHASE BILL'}
+          </Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {payModalVisible ? `Record Payment · ${docNumber}` : docNumber}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.iconActionBtn} onPress={handleDownloadPdf}>
-          <Ionicons name="download-outline" size={18} color={COLORS.brand} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.iconActionBtn} onPress={handleShareBill}>
-          <Ionicons name="share-social-outline" size={18} color={COLORS.brand} />
-        </TouchableOpacity>
+        {!payModalVisible && (
+          <>
+            <TouchableOpacity style={styles.iconActionBtn} onPress={handleDownloadPdf}>
+              <Ionicons name="download-outline" size={18} color={COLORS.brand} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.iconActionBtn} onPress={handleShareBill}>
+              <Ionicons name="share-social-outline" size={18} color={COLORS.brand} />
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       {loading ? (
@@ -297,6 +347,65 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Loading document details...</Text>
         </View>
+      ) : payModalVisible ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.sectionCard}>
+            <Text style={styles.inputLabel}>Amount (₹) *</Text>
+            <TextInput
+              style={styles.input}
+              value={payAmount}
+              onChangeText={setPayAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            {!!payErrors.payAmount && <Text style={styles.errText}>{payErrors.payAmount}</Text>}
+
+            <Text style={styles.inputLabel}>Payment Mode</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {PAYMENT_MODES.map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.modeChip, payMode === m && styles.modeChipActive]}
+                  onPress={() => setPayMode(m)}
+                >
+                  <Text style={[styles.modeChipText, payMode === m && styles.modeChipTextActive]}>{m}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <Text style={styles.inputLabel}>Reference / UTR Number</Text>
+            <TextInput
+              style={styles.input}
+              value={payRef}
+              onChangeText={setPayRef}
+              placeholder="Optional transaction ID"
+              placeholderTextColor={COLORS.textMuted}
+            />
+
+            <Text style={styles.inputLabel}>Notes *</Text>
+            <TextInput
+              style={styles.input}
+              value={payNotes}
+              onChangeText={setPayNotes}
+              placeholder="Payment description"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            {!!payErrors.payNotes && <Text style={styles.errText}>{payErrors.payNotes}</Text>}
+
+            <TouchableOpacity
+              style={[styles.submitBtn, submittingPay && { opacity: 0.7 }]}
+              onPress={handleRecordPayment}
+              disabled={submittingPay}
+            >
+              {submittingPay ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.submitBtnText}>Save Payment Transaction</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : !bill ? (
         <View style={styles.emptyWrap}>
           <Ionicons name="document-text-outline" size={44} color={COLORS.textMuted} />
@@ -372,11 +481,49 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
               <Ionicons name="logo-whatsapp" size={18} color="#16A34A" />
               <Text style={styles.actionTileText}>WhatsApp</Text>
             </TouchableOpacity>
+            <TouchableOpacity style={styles.actionTile} onPress={handleOpenPreview}>
+              <Ionicons name="document-text-outline" size={18} color={COLORS.brand} />
+              <Text style={styles.actionTileText}>A4 Invoice</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.actionTile} onPress={handleShareBill}>
               <Ionicons name="share-social-outline" size={18} color={COLORS.amber} />
               <Text style={styles.actionTileText}>Share</Text>
             </TouchableOpacity>
           </View>
+
+          {isSale && (
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+                backgroundColor: '#0F3D2E',
+                borderRadius: 12,
+                paddingVertical: 11,
+                marginBottom: 12,
+              }}
+              onPress={() =>
+                navigation.navigate('BusinessDispatch', {
+                  orderId: bill._id || bill.id || billId,
+                  docNumber,
+                  partyName: party.name,
+                  partyPhone: party.phone,
+                  location: bill.warehouseId?.name || bill.warehouseName || 'Dispatch Hub',
+                  amount: totals.grandTotal,
+                  dispatchInfo: bill.dispatchInfo,
+                  raw: bill,
+                })
+              }
+            >
+              <Ionicons name="car-outline" size={17} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                {bill.dispatchInfo?.trackingNo
+                  ? `Tracked: ${bill.dispatchInfo.courier} • ${bill.dispatchInfo.trackingNo}`
+                  : 'Assign Courier & Dispatch Shipment'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Segmented Section Tabs */}
           <View style={styles.segmentWrap}>
@@ -404,11 +551,11 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
                 <Text style={styles.emptySectionText}>No line items recorded on this document.</Text>
               ) : (
                 items.map((it, idx) => {
-                  const name = it.productName || it.name || it.productId?.name || `Item #${idx + 1}`;
-                  const sku = it.sku || it.productId?.sku || '';
+                  const name = it.productName || it.name || it.product?.name || it.productId?.name || `Item #${idx + 1}`;
+                  const sku = it.sku || it.product?.sku || it.productId?.sku || '';
                   const qty = Number(it.quantity ?? it.qty ?? 1);
-                  const unitPrice = Number(it.unitPrice ?? it.price ?? it.purchasePrice ?? 0);
-                  const gstRate = Number(it.gstRate ?? it.taxRate ?? 0);
+                  const unitPrice = Number(it.sellingPrice ?? it.unitPrice ?? it.price ?? it.purchasePrice ?? 0);
+                  const gstRate = Number(it.gst ?? it.gstRate ?? it.taxRate ?? 0);
                   const lineTotal = Number(it.total ?? it.lineTotal ?? qty * unitPrice);
                   return (
                     <View
@@ -492,75 +639,6 @@ export default function BusinessBillDetailScreen({ navigation, route }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Record Payment Modal */}
-      <Modal visible={payModalVisible} transparent animationType="slide" onRequestClose={() => setPayModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Payment</Text>
-              <TouchableOpacity onPress={() => setPayModalVisible(false)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.inputLabel}>Amount (₹) *</Text>
-            <TextInput
-              style={styles.input}
-              value={payAmount}
-              onChangeText={setPayAmount}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            {!!payErrors.payAmount && <Text style={styles.errText}>{payErrors.payAmount}</Text>}
-
-            <Text style={styles.inputLabel}>Payment Mode</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {PAYMENT_MODES.map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  style={[styles.modeChip, payMode === m && styles.modeChipActive]}
-                  onPress={() => setPayMode(m)}
-                >
-                  <Text style={[styles.modeChipText, payMode === m && styles.modeChipTextActive]}>{m}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <Text style={styles.inputLabel}>Reference / UTR Number</Text>
-            <TextInput
-              style={styles.input}
-              value={payRef}
-              onChangeText={setPayRef}
-              placeholder="Optional transaction ID"
-              placeholderTextColor={COLORS.textMuted}
-            />
-
-            <Text style={styles.inputLabel}>Notes *</Text>
-            <TextInput
-              style={styles.input}
-              value={payNotes}
-              onChangeText={setPayNotes}
-              placeholder="Payment description"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            {!!payErrors.payNotes && <Text style={styles.errText}>{payErrors.payNotes}</Text>}
-
-            <TouchableOpacity
-              style={[styles.submitBtn, submittingPay && { opacity: 0.7 }]}
-              onPress={handleRecordPayment}
-              disabled={submittingPay}
-            >
-              {submittingPay ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>Save Payment Transaction</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

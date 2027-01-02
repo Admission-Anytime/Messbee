@@ -24,6 +24,7 @@ import {
 } from '../../services/api';
 import {
   downloadBillDocument,
+  openBillPreviewScreen,
   sendBillImageInFullChat,
   shareBillOnWhatsApp,
   shareBillSummary,
@@ -37,11 +38,13 @@ const TOKENS = {
   secondary: '#475569',
   muted: '#64748B',
   surface: '#F4F7F5',
-  line: '#E2EAE5',
+  line: '#DCE6E0',
   white: '#FFFFFF',
   mintSoft: '#E6F4ED',
-  amber: '#D97706',
+  amber: '#B45309',
   amberSoft: '#FEF3C7',
+  blue: '#1D4ED8',
+  blueSoft: '#EFF6FF',
   red: '#DC2626',
   redSoft: '#FEE2E2',
 };
@@ -66,7 +69,9 @@ const getTierPrice = (prod, tier) => {
     return Number(prod.wholesalePrice ?? prod.price ?? prod.sellingPrice ?? 0);
   }
   if (tier === 'Distributor') {
-    return Number(prod.distributorPrice ?? prod.wholesalePrice ?? prod.price ?? prod.sellingPrice ?? 0);
+    return Number(
+      prod.distributorPrice ?? prod.wholesalePrice ?? prod.price ?? prod.sellingPrice ?? 0
+    );
   }
   return Number(prod.price ?? prod.sellingPrice ?? 0);
 };
@@ -79,6 +84,16 @@ export default function BusinessQuickBillingScreen({ navigation }) {
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [products, setProducts] = useState([]);
+  const [branchStockMap, setBranchStockMap] = useState({});
+
+  // Full-screen Customer Creation sub-view (zero Modal!)
+  const [newCustomerMode, setNewCustomerMode] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustGstin, setNewCustGstin] = useState('');
+  const [newCustAddress, setNewCustAddress] = useState('');
+  const [newCustErrors, setNewCustErrors] = useState({});
+  const [savingNewCust, setSavingNewCust] = useState(false);
 
   // Invoice header form fields
   const [invoiceNumber, setInvoiceNumber] = useState(generateInvoiceNo);
@@ -92,21 +107,25 @@ export default function BusinessQuickBillingScreen({ navigation }) {
 
   // Line items & product picker state
   const [priceTier, setPriceTier] = useState('Retail MRP');
+  const [skuCategory, setSkuCategory] = useState('All');
   const [skuSearch, setSkuSearch] = useState('');
   const [skuPickerOpen, setSkuPickerOpen] = useState(false);
   const [cartItems, setCartItems] = useState([]);
 
   // Payment & notes form state
-  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [paymentMode, setPaymentMode] = useState('UPI');
   const [paidAmountInput, setPaidAmountInput] = useState('');
   const [paidEditedManually, setPaidEditedManually] = useState(false);
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState({});
+
+  // Post-Creation Invoice & Dispatch Hub
   const [createdBill, setCreatedBill] = useState(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [sendingWaChat, setSendingWaChat] = useState(false);
   const [waPhoneInput, setWaPhoneInput] = useState('');
   const [billImageUrl, setBillImageUrl] = useState('');
+  const [billImageFailed, setBillImageFailed] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -136,6 +155,28 @@ export default function BusinessQuickBillingScreen({ navigation }) {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!selectedWarehouseId || selectedWarehouseId === 'default') {
+      setBranchStockMap({});
+      return;
+    }
+    warehouseService
+      .getWarehouseStock(selectedWarehouseId)
+      .then((rows) => {
+        if (!Array.isArray(rows)) {
+          setBranchStockMap({});
+          return;
+        }
+        const map = {};
+        rows.forEach((r) => {
+          const pid = r.product?._id || r.product || r.productId?._id || r.productId;
+          if (pid) map[String(pid)] = Number(r.quantity ?? 0);
+        });
+        setBranchStockMap(map);
+      })
+      .catch(() => setBranchStockMap({}));
+  }, [selectedWarehouseId]);
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadData();
@@ -146,40 +187,66 @@ export default function BusinessQuickBillingScreen({ navigation }) {
     [selectedWarehouseId, warehouses]
   );
 
+  const skuCategories = useMemo(() => {
+    const cats = new Set(['All']);
+    products.forEach((p) => {
+      const cat = String(p.category || '').trim();
+      if (cat) cats.add(cat);
+    });
+    return Array.from(cats).slice(0, 8);
+  }, [products]);
+
   const filteredCustomers = useMemo(() => {
     const q = partySearch.trim().replace(/^@/, '').toLowerCase();
-    if (!q) return customers.slice(0, 20);
+    if (!q) return customers.slice(0, 25);
     return customers
       .filter((c) => {
         const name = String(c.customerName || c.name || '').toLowerCase();
         const mob = String(c.mobile || c.phone || '').toLowerCase();
-        return name.includes(q) || mob.includes(q);
+        const gst = String(c.gstNumber || '').toLowerCase();
+        return name.includes(q) || mob.includes(q) || gst.includes(q);
       })
-      .slice(0, 20);
+      .slice(0, 25);
   }, [customers, partySearch]);
 
   const filteredProducts = useMemo(() => {
     const q = skuSearch.trim().toLowerCase();
-    if (!q) return products.slice(0, 25);
     return products
-      .filter(
-        (p) =>
+      .filter((p) => {
+        if (skuCategory !== 'All' && String(p.category || '').trim() !== skuCategory) return false;
+        if (!q) return true;
+        return (
           String(p.name || '').toLowerCase().includes(q) ||
           String(p.sku || '').toLowerCase().includes(q) ||
           String(p.barcode || '').toLowerCase().includes(q)
-      )
-      .slice(0, 25);
-  }, [products, skuSearch]);
+        );
+      })
+      .slice(0, 30);
+  }, [products, skuCategory, skuSearch]);
+
+  const getProductStock = useCallback(
+    (prod) => {
+      const pid = String(prod?._id || prod?.id || '');
+      if (pid && Object.prototype.hasOwnProperty.call(branchStockMap, pid)) {
+        return Number(branchStockMap[pid] ?? 0);
+      }
+      return Number(prod?.currentStock ?? prod?.stock ?? 0);
+    },
+    [branchStockMap]
+  );
 
   const addProductToBill = (prod) => {
     const pid = prod._id || prod.id;
     const rate = getTierPrice(prod, priceTier);
-    const defaultGst = String(prod.gstRate ?? prod.gst ?? 0);
+    const defaultGst = String(prod.gstPercentage ?? prod.gstRate ?? prod.gst ?? 0);
+    const availStock = getProductStock(prod);
     setCartItems((prev) => {
       const idx = prev.findIndex((it) => it.productId === pid);
       if (idx >= 0) {
         return prev.map((it, i) =>
-          i === idx ? { ...it, quantity: String(Math.max(1, Number(it.quantity || 0) + 1)) } : it
+          i === idx
+            ? { ...it, stock: availStock, quantity: String(Math.max(1, Number(it.quantity || 0) + 1)) }
+            : it
         );
       }
       return [
@@ -188,7 +255,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
           productId: pid,
           name: prod.name,
           sku: prod.sku || '',
-          stock: Number(prod.stock ?? prod.currentStock ?? 0),
+          stock: availStock,
           quantity: '1',
           sellingPrice: String(rate),
           discount: '0',
@@ -247,7 +314,6 @@ export default function BusinessQuickBillingScreen({ navigation }) {
     return { taxableSub, totalDiscount, totalGst, grandTotal, lines };
   }, [cartItems]);
 
-  // Auto-sync paid amount unless edited manually
   useEffect(() => {
     if (paidEditedManually) return;
     if (paymentMode === 'Khata / B2B') {
@@ -268,15 +334,48 @@ export default function BusinessQuickBillingScreen({ navigation }) {
   const handleResetForm = () => {
     setCreatedBill(null);
     setBillImageUrl('');
+    setBillImageFailed(false);
     setWaPhoneInput('');
     setInvoiceNumber(generateInvoiceNo());
     setSelectedCustomer(null);
     setCartItems([]);
-    setPaymentMode('Cash');
+    setPaymentMode('UPI');
     setPaidAmountInput('');
     setPaidEditedManually(false);
     setNotes('');
     setErrors({});
+  };
+
+  const handleSaveNewCustomer = async () => {
+    const { isValid, errors: cErr } = validateForm({
+      newCustName: { value: newCustName, required: true, minLength: 2, label: 'Customer Name' },
+      newCustPhone: { value: newCustPhone, required: true, phone: true, label: 'Mobile Number' },
+    });
+    setNewCustErrors(cErr);
+    if (!isValid || savingNewCust) return;
+
+    setSavingNewCust(true);
+    try {
+      const created = await customerService.createCustomer({
+        customerName: newCustName.trim(),
+        mobile: newCustPhone.trim(),
+        gstNumber: newCustGstin.trim().toUpperCase(),
+        address: newCustAddress.trim(),
+      });
+      if (created) {
+        setCustomers((prev) => [created, ...prev]);
+        setSelectedCustomer(created);
+      }
+      setNewCustomerMode(false);
+      setCustomerPickerOpen(false);
+    } catch (err) {
+      Alert.alert(
+        'Save Failed',
+        err?.response?.data?.message || err.message || 'Could not create customer.'
+      );
+    } finally {
+      setSavingNewCust(false);
+    }
   };
 
   const handleCreateBill = async () => {
@@ -292,6 +391,12 @@ export default function BusinessQuickBillingScreen({ navigation }) {
       for (const line of summary.lines) {
         if (!Number.isFinite(line.q) || line.q < 1) {
           nextErrors.items = `Quantity for "${line.name}" must be at least 1.`;
+          break;
+        }
+        const liveProd = products.find((p) => String(p._id || p.id) === String(line.productId));
+        const liveStock = liveProd ? getProductStock(liveProd) : Number(line.stock ?? 0);
+        if (liveStock >= 0 && line.q > liveStock) {
+          nextErrors.items = `Insufficient stock for "${line.name}" (Available: ${liveStock}).`;
           break;
         }
         if (line.rate * line.q - line.disc < 0) {
@@ -328,9 +433,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               mobile: '0000000000',
             });
             customerId = createdWalkIn?._id || createdWalkIn?.id;
-          } catch (_) {
-            // Backend will resolve Walk-in Customer if omitted
-          }
+          } catch (_) {}
         }
       }
 
@@ -360,6 +463,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
       const billPhone = selectedCustomer?.mobile || selectedCustomer?.phone || '';
       const savedId = created?._id || created?.id;
       setWaPhoneInput(billPhone && billPhone !== '0000000000' ? billPhone : '');
+      setBillImageFailed(false);
       if (savedId) {
         businessOsService
           .getBillImageUrl(savedId, 'sales')
@@ -383,7 +487,10 @@ export default function BusinessQuickBillingScreen({ navigation }) {
         lineItems: summary.lines,
       });
     } catch (err) {
-      Alert.alert('Billing Failed', err?.response?.data?.message || err.message || 'Unable to create bill.');
+      Alert.alert(
+        'Billing Failed',
+        err?.response?.data?.message || err.message || 'Unable to create bill.'
+      );
     } finally {
       setSaving(false);
     }
@@ -399,6 +506,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
     tax: bill?.tax,
     grandTotal: bill?.grandTotal,
     paidAmount: bill?.paidAmount,
+    statusLabel: bill?.balanceAmount > 0 ? 'Balance Due' : 'Paid',
     navigation,
   });
 
@@ -431,11 +539,84 @@ export default function BusinessQuickBillingScreen({ navigation }) {
   };
 
   const todayDisplay = useMemo(
-    () => new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+    () =>
+      new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     []
   );
   const previewPaid = money(paidAmountInput.trim() === '' ? 0 : Number(paidAmountInput));
   const previewBalance = Math.max(0, money(summary.grandTotal - previewPaid));
+
+  // FULL-SCREEN ADD CUSTOMER VIEW (No Modal!)
+  if (newCustomerMode) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => setNewCustomerMode(false)}>
+            <Ionicons name="arrow-back" size={20} color={TOKENS.ink} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.eyebrow}>NEW CUSTOMER / PARTY</Text>
+            <Text style={styles.title}>Add Billing Customer</Text>
+          </View>
+        </View>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          <View style={styles.sectionCard}>
+            <Text style={styles.fieldLabel}>Customer / Business Name *</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={newCustName}
+              onChangeText={setNewCustName}
+              placeholder="e.g. Ananya Kapoor / Metro Mart"
+              placeholderTextColor={TOKENS.muted}
+            />
+            {!!newCustErrors.newCustName && <Text style={styles.errText}>{newCustErrors.newCustName}</Text>}
+
+            <Text style={styles.fieldLabel}>WhatsApp / Mobile Number *</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={newCustPhone}
+              onChangeText={setNewCustPhone}
+              keyboardType="phone-pad"
+              placeholder="10-digit mobile number"
+              placeholderTextColor={TOKENS.muted}
+            />
+            {!!newCustErrors.newCustPhone && <Text style={styles.errText}>{newCustErrors.newCustPhone}</Text>}
+
+            <Text style={styles.fieldLabel}>GSTIN (Optional for B2B Tax Invoice)</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={newCustGstin}
+              onChangeText={setNewCustGstin}
+              autoCapitalize="characters"
+              placeholder="29ABCDE1234F1Z5"
+              placeholderTextColor={TOKENS.muted}
+            />
+
+            <Text style={styles.fieldLabel}>Delivery Address / City (Optional)</Text>
+            <TextInput
+              style={styles.fieldInput}
+              value={newCustAddress}
+              onChangeText={setNewCustAddress}
+              placeholder="Shop/Plot no, Market, City"
+              placeholderTextColor={TOKENS.muted}
+            />
+
+            <TouchableOpacity
+              style={[styles.waShareBtn, { marginTop: 18, backgroundColor: TOKENS.forest }, savingNewCust && { opacity: 0.7 }]}
+              onPress={handleSaveNewCustomer}
+              disabled={savingNewCust}
+            >
+              {savingNewCust ? (
+                <ActivityIndicator color={TOKENS.white} size="small" />
+              ) : (
+                <Text style={styles.waShareTxt}>Save &amp; Return to Quick Bill</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -444,27 +625,27 @@ export default function BusinessQuickBillingScreen({ navigation }) {
           <Ionicons name="arrow-back" size={20} color={TOKENS.ink} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>SALES &amp; POS FORM</Text>
-          <Text style={styles.title}>New Sales Bill</Text>
+          <Text style={styles.eyebrow}>ENTERPRISE POS &amp; TAX INVOICE</Text>
+          <Text style={styles.title}>Quick Billing Desk</Text>
         </View>
         <TouchableOpacity style={styles.resetBtn} onPress={handleResetForm}>
           <Ionicons name="refresh-outline" size={16} color={TOKENS.brand} />
-          <Text style={styles.resetBtnText}>Clear</Text>
+          <Text style={styles.resetBtnText}>New</Text>
         </TouchableOpacity>
       </View>
 
       {loading ? (
         <View style={styles.loaderWrap}>
           <ActivityIndicator size="large" color={TOKENS.forest} />
-          <Text style={styles.loaderText}>Loading billing form...</Text>
+          <Text style={styles.loaderText}>Loading POS catalog, stock &amp; customers...</Text>
         </View>
       ) : createdBill ? (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.successHero}>
             <View style={styles.successIcon}>
-              <Ionicons name="checkmark-circle" size={40} color={TOKENS.white} />
+              <Ionicons name="checkmark-circle" size={38} color={TOKENS.white} />
             </View>
-            <Text style={styles.successTitle}>Bill Created Successfully</Text>
+            <Text style={styles.successTitle}>Tax Invoice Created</Text>
             <Text style={styles.successSub}>
               {createdBill.invoiceNumber} • {createdBill.customerName}
             </Text>
@@ -478,7 +659,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               {createdBill.balanceAmount > 0 && (
                 <View style={[styles.successPill, { backgroundColor: TOKENS.amberSoft }]}>
                   <Text style={[styles.successPillTxt, { color: TOKENS.amber }]}>
-                    Due: {formatINR(createdBill.balanceAmount)}
+                    COD / Due: {formatINR(createdBill.balanceAmount)}
                   </Text>
                 </View>
               )}
@@ -486,25 +667,36 @@ export default function BusinessQuickBillingScreen({ navigation }) {
           </View>
 
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Download PDF &amp; WhatsApp Bill Image</Text>
+            <Text style={styles.sectionTitle}>WhatsApp Image &amp; Tax Invoice PDF</Text>
 
-            {!!billImageUrl && (
+            {!!billImageUrl && !billImageFailed ? (
               <View style={styles.billPreviewWrap}>
                 <Image
                   source={{ uri: billImageUrl }}
                   style={styles.billPreviewImg}
                   resizeMode="contain"
+                  onError={() => setBillImageFailed(true)}
                 />
+              </View>
+            ) : (
+              <View style={styles.inlineSlipCard}>
+                <View style={styles.inlineSlipHead}>
+                  <Text style={styles.inlineSlipBrand}>{createdBill.invoiceNumber}</Text>
+                  <Text style={styles.inlineSlipAmt}>{formatINR(createdBill.grandTotal)}</Text>
+                </View>
+                <Text style={styles.inlineSlipSub}>
+                  Party: {createdBill.customerName} · Items: {(createdBill.lineItems || []).length} · {createdBill.paymentMode}
+                </Text>
               </View>
             )}
 
-            <Text style={styles.fieldLabel}>Customer WhatsApp Contact (Optional)</Text>
+            <Text style={styles.fieldLabel}>Customer WhatsApp Number (Optional)</Text>
             <TextInput
               style={[styles.fieldInput, { marginBottom: 10 }]}
               value={waPhoneInput}
               onChangeText={setWaPhoneInput}
               keyboardType="phone-pad"
-              placeholder="Optional mobile — leave blank to pick contact in WhatsApp"
+              placeholder="Optional mobile — leave blank to pick in WhatsApp"
               placeholderTextColor={TOKENS.muted}
             />
 
@@ -519,7 +711,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                 <Ionicons name="logo-whatsapp" size={19} color={TOKENS.white} />
               )}
               <Text style={styles.waShareTxt}>
-                {sendingWaChat ? 'Sending Bill Image...' : 'Share Bill Image on WhatsApp'}
+                {sendingWaChat ? 'Sending Bill Image...' : 'Send Bill Image in WhatsApp Chat'}
               </Text>
             </TouchableOpacity>
 
@@ -532,17 +724,52 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                 {downloadingPdf ? (
                   <ActivityIndicator color={TOKENS.white} size="small" />
                 ) : (
-                  <Ionicons name="download-outline" size={19} color={TOKENS.white} />
+                  <Ionicons name="download-outline" size={18} color={TOKENS.white} />
                 )}
                 <Text style={styles.receiptActionTxtPrimary}>Download PDF</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.receiptActionBtnOutline}
+                onPress={() =>
+                  openBillPreviewScreen(
+                    createdBill._id || createdBill.id,
+                    createdBill,
+                    buildReceiptShareOptions(createdBill)
+                  )
+                }
+              >
+                <Ionicons name="document-text-outline" size={18} color={TOKENS.brand} />
+                <Text style={styles.receiptActionTxtOutline}>A4 Tax Invoice</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.receiptActionGrid, { marginTop: 8 }]}>
+              <TouchableOpacity
+                style={styles.receiptActionBtnOutline}
                 onPress={() => shareBillSummary(createdBill, buildReceiptShareOptions(createdBill))}
               >
-                <Ionicons name="share-social-outline" size={19} color={TOKENS.brand} />
-                <Text style={styles.receiptActionTxtOutline}>Share Bill</Text>
+                <Ionicons name="share-social-outline" size={17} color={TOKENS.brand} />
+                <Text style={styles.receiptActionTxtOutline}>Share Copy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.receiptActionBtnOutline, { backgroundColor: TOKENS.blueSoft, borderColor: '#BFDBFE' }]}
+                onPress={() =>
+                  navigation.navigate('BusinessDispatch', {
+                    orderId: createdBill._id || createdBill.id,
+                    docNumber: createdBill.invoiceNumber,
+                    partyName: createdBill.customerName,
+                    partyPhone: waPhoneInput.trim() || createdBill.customerPhone,
+                    location: selectedWarehouse?.name || 'Dispatch Counter',
+                    amount: createdBill.grandTotal,
+                    raw: createdBill,
+                  })
+                }
+              >
+                <Ionicons name="car-outline" size={17} color={TOKENS.blue} />
+                <Text style={[styles.receiptActionTxtOutline, { color: TOKENS.blue }]}>
+                  Dispatch Courier
+                </Text>
               </TouchableOpacity>
             </View>
 
@@ -556,7 +783,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               }
             >
               <Ionicons name="open-outline" size={15} color={TOKENS.brand} />
-              <Text style={styles.extWaTxt}>Open External WhatsApp with Bill Image</Text>
+              <Text style={styles.extWaTxt}>Open External WhatsApp with Bill Link</Text>
             </TouchableOpacity>
           </View>
 
@@ -594,8 +821,8 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                   })
                 }
               >
-                <Ionicons name="document-text-outline" size={16} color={TOKENS.ink} />
-                <Text style={styles.receiptSecondaryTxt}>Full Invoice View</Text>
+                <Ionicons name="receipt-outline" size={16} color={TOKENS.ink} />
+                <Text style={styles.receiptSecondaryTxt}>Full Bill Detail</Text>
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.receiptSecondaryBtn} onPress={handleResetForm}>
@@ -603,10 +830,6 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               <Text style={[styles.receiptSecondaryTxt, { color: TOKENS.brand }]}>New Bill</Text>
             </TouchableOpacity>
           </View>
-
-          <TouchableOpacity style={styles.doneLinkBtn} onPress={() => navigation.goBack()}>
-            <Text style={styles.doneLinkTxt}>Done &amp; Back to Workspace</Text>
-          </TouchableOpacity>
           <View style={{ height: 32 }} />
         </ScrollView>
       ) : (
@@ -621,9 +844,31 @@ export default function BusinessQuickBillingScreen({ navigation }) {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            {/* Enterprise POS Status Ribbon */}
+            <View style={styles.posRibbon}>
+              <View style={styles.posRibbonItem}>
+                <Text style={styles.posRibbonLbl}>BRANCH</Text>
+                <Text style={styles.posRibbonVal} numberOfLines={1}>
+                  {selectedWarehouse?.name || 'Main Warehouse'}
+                </Text>
+              </View>
+              <View style={styles.posRibbonDiv} />
+              <View style={styles.posRibbonItem}>
+                <Text style={styles.posRibbonLbl}>PRICE TIER</Text>
+                <Text style={styles.posRibbonVal}>{priceTier}</Text>
+              </View>
+              <View style={styles.posRibbonDiv} />
+              <View style={styles.posRibbonItem}>
+                <Text style={styles.posRibbonLbl}>SKUs / QTY</Text>
+                <Text style={styles.posRibbonVal}>
+                  {summary.lines.length} ({summary.lines.reduce((s, l) => s + l.q, 0)})
+                </Text>
+              </View>
+            </View>
+
             {/* SECTION 1: INVOICE DETAILS */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>1. Invoice Details</Text>
+              <Text style={styles.sectionTitle}>1. Invoice Header</Text>
               <View style={styles.twoColRow}>
                 <View style={styles.colHalf}>
                   <Text style={styles.fieldLabel}>Invoice No. *</Text>
@@ -652,9 +897,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               >
                 <View style={styles.selectLeft}>
                   <Ionicons name="storefront-outline" size={17} color={TOKENS.brand} />
-                  <Text style={styles.selectValue}>
-                    {selectedWarehouse?.name || 'Main Warehouse'}
-                  </Text>
+                  <Text style={styles.selectValue}>{selectedWarehouse?.name || 'Main Warehouse'}</Text>
                 </View>
                 <Ionicons
                   name={warehouseOpen ? 'chevron-up' : 'chevron-down'}
@@ -688,12 +931,26 @@ export default function BusinessQuickBillingScreen({ navigation }) {
             {/* SECTION 2: CUSTOMER / BILL TO */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>2. Bill To Customer</Text>
-                {selectedCustomer && (
-                  <TouchableOpacity onPress={() => setSelectedCustomer(null)}>
-                    <Text style={styles.linkAction}>Switch to Walk-in</Text>
+                <Text style={styles.sectionTitle}>2. Party / Customer</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  {selectedCustomer && (
+                    <TouchableOpacity onPress={() => setSelectedCustomer(null)}>
+                      <Text style={styles.linkAction}>Walk-in</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => {
+                      setNewCustName('');
+                      setNewCustPhone('');
+                      setNewCustGstin('');
+                      setNewCustAddress('');
+                      setNewCustErrors({});
+                      setNewCustomerMode(true);
+                    }}
+                  >
+                    <Text style={styles.linkAction}>+ New Customer</Text>
                   </TouchableOpacity>
-                )}
+                </View>
               </View>
 
               <TouchableOpacity
@@ -713,7 +970,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                         ? `${selectedCustomer.mobile || selectedCustomer.phone || 'No phone'}${
                             selectedCustomer.gstNumber ? ` • GSTIN: ${selectedCustomer.gstNumber}` : ''
                           }`
-                        : 'Tap to select a registered customer or MessBee ID'}
+                        : 'Tap to select a registered party or MessBee mobile'}
                     </Text>
                   </View>
                 </View>
@@ -732,7 +989,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                       style={styles.pickerSearchInput}
                       value={partySearch}
                       onChangeText={setPartySearch}
-                      placeholder="Search name or 10-digit mobile..."
+                      placeholder="Search name, GSTIN, or 10-digit mobile..."
                       placeholderTextColor={TOKENS.muted}
                     />
                   </View>
@@ -779,13 +1036,13 @@ export default function BusinessQuickBillingScreen({ navigation }) {
             {/* SECTION 3: BILL LINE ITEMS */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>3. Items ({cartItems.length})</Text>
+                <Text style={styles.sectionTitle}>3. Catalog &amp; Cart ({cartItems.length})</Text>
                 <TouchableOpacity
                   style={styles.addSkuBtn}
                   onPress={() => setSkuPickerOpen((v) => !v)}
                 >
                   <Ionicons name={skuPickerOpen ? 'close' : 'add'} size={15} color={TOKENS.white} />
-                  <Text style={styles.addSkuBtnText}>{skuPickerOpen ? 'Close' : 'Add Product'}</Text>
+                  <Text style={styles.addSkuBtnText}>{skuPickerOpen ? 'Hide' : 'Browse SKUs'}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -815,10 +1072,31 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                     setSkuSearch(txt);
                     setSkuPickerOpen(true);
                   }}
-                  placeholder="Search product name, SKU or barcode to add..."
+                  placeholder="Search SKU, product name or barcode..."
                   placeholderTextColor={TOKENS.muted}
                 />
               </View>
+
+              {skuCategories.length > 1 && skuPickerOpen && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={{ marginTop: 8 }}
+                  contentContainerStyle={{ gap: 6 }}
+                >
+                  {skuCategories.map((cat) => (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[styles.catChip, skuCategory === cat && styles.catChipActive]}
+                      onPress={() => setSkuCategory(cat)}
+                    >
+                      <Text style={[styles.catChipTxt, skuCategory === cat && { color: TOKENS.white }]}>
+                        {cat}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
 
               {skuPickerOpen && (
                 <View style={styles.dropdownList}>
@@ -826,8 +1104,9 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                     <Text style={styles.emptyDropdown}>No matching products found.</Text>
                   ) : (
                     filteredProducts.map((p) => {
-                      const avail = Number(p.stock ?? p.currentStock ?? 0);
+                      const avail = getProductStock(p);
                       const price = getTierPrice(p, priceTier);
+                      const stockColor = avail <= 0 ? TOKENS.red : avail <= 5 ? TOKENS.amber : TOKENS.brand;
                       return (
                         <TouchableOpacity
                           key={p._id || p.id}
@@ -836,8 +1115,8 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                         >
                           <View style={{ flex: 1 }}>
                             <Text style={styles.dropdownText} numberOfLines={1}>{p.name}</Text>
-                            <Text style={styles.dropdownSub}>
-                              SKU: {p.sku || '—'} • Stock: {avail}
+                            <Text style={[styles.dropdownSub, { color: stockColor }]}>
+                              SKU: {p.sku || '—'} • {avail <= 0 ? 'Out of stock' : `${avail} in stock`}
                             </Text>
                           </View>
                           <View style={styles.addTag}>
@@ -856,8 +1135,10 @@ export default function BusinessQuickBillingScreen({ navigation }) {
               {summary.lines.length === 0 ? (
                 <View style={styles.emptyCartBox}>
                   <Ionicons name="cube-outline" size={26} color={TOKENS.muted} />
-                  <Text style={styles.emptyCartText}>No items added yet</Text>
-                  <Text style={styles.emptyCartSub}>Search above or tap &quot;Add Product&quot; to add items.</Text>
+                  <Text style={styles.emptyCartText}>Cart is empty</Text>
+                  <Text style={styles.emptyCartSub}>
+                    Search by SKU/barcode above or tap &quot;Browse SKUs&quot; to add items.
+                  </Text>
                 </View>
               ) : (
                 summary.lines.map((item, idx) => (
@@ -868,7 +1149,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                           {idx + 1}. {item.name}
                         </Text>
                         <Text style={styles.lineMeta}>
-                          SKU: {item.sku || '—'} • In stock: {item.stock}
+                          SKU: {item.sku || '—'} • Stock: {item.stock}
                         </Text>
                       </View>
                       <TouchableOpacity
@@ -959,11 +1240,11 @@ export default function BusinessQuickBillingScreen({ navigation }) {
 
             {/* SECTION 4: PAYMENT & NOTES */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>4. Payment &amp; Settlement</Text>
+              <Text style={styles.sectionTitle}>4. Settlement &amp; Payment</Text>
 
               <Text style={styles.fieldLabel}>Payment Mode</Text>
               <View style={styles.segmentedRow}>
-                {['Cash', 'UPI', 'Khata / B2B'].map((m) => {
+                {['UPI', 'Cash', 'Card', 'Khata / B2B'].map((m) => {
                   const active = paymentMode === m;
                   return (
                     <TouchableOpacity
@@ -971,11 +1252,34 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                       style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                       onPress={() => handleSelectPaymentMode(m)}
                     >
-                      <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{m}</Text>
+                      <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>
+                        {m}
+                      </Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
+
+              {summary.grandTotal > 0 && (
+                <View style={styles.presetRow}>
+                  {[
+                    { label: 'Full Paid', val: summary.grandTotal },
+                    { label: '50% Advance', val: money(summary.grandTotal / 2) },
+                    { label: 'COD / Credit', val: 0 },
+                  ].map((p) => (
+                    <TouchableOpacity
+                      key={p.label}
+                      style={styles.presetChip}
+                      onPress={() => {
+                        setPaidEditedManually(true);
+                        setPaidAmountInput(String(p.val));
+                      }}
+                    >
+                      <Text style={styles.presetChipTxt}>{p.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
 
               <View style={styles.twoColRow}>
                 <View style={styles.colHalf}>
@@ -994,7 +1298,7 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                   {!!errors.paidAmount && <Text style={styles.errText}>{errors.paidAmount}</Text>}
                 </View>
                 <View style={styles.colHalf}>
-                  <Text style={styles.fieldLabel}>Balance Due</Text>
+                  <Text style={styles.fieldLabel}>Balance / COD Due</Text>
                   <View
                     style={[
                       styles.readonlyBox,
@@ -1016,19 +1320,19 @@ export default function BusinessQuickBillingScreen({ navigation }) {
                 </View>
               </View>
 
-              <Text style={styles.fieldLabel}>Remarks / UPI Ref (Optional)</Text>
+              <Text style={styles.fieldLabel}>Remarks / UTR / Dispatch Note (Optional)</Text>
               <TextInput
                 style={styles.fieldInput}
                 value={notes}
                 onChangeText={setNotes}
-                placeholder="Order note, delivery remark or transaction reference"
+                placeholder="Order note, courier instruction, or UTR ref"
                 placeholderTextColor={TOKENS.muted}
               />
             </View>
 
             {/* SECTION 5: TAX SUMMARY */}
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>Bill Summary</Text>
+              <Text style={styles.sectionTitle}>Tax &amp; Bill Summary</Text>
               <View style={styles.sumRow}>
                 <Text style={styles.sumLbl}>Item Subtotal</Text>
                 <Text style={styles.sumVal}>{formatINR(summary.taxableSub)}</Text>
@@ -1051,7 +1355,6 @@ export default function BusinessQuickBillingScreen({ navigation }) {
             <View style={{ height: 110 }} />
           </ScrollView>
 
-          {/* STICKY FOOTER BAR */}
           <View style={styles.stickyBar}>
             <View>
               <Text style={styles.stickySub}>Payable Total</Text>
@@ -1114,6 +1417,18 @@ const styles = StyleSheet.create({
   loaderText: { fontSize: 13, color: TOKENS.muted },
   scroll: { flex: 1 },
   content: { padding: 14, gap: 12 },
+  posRibbon: {
+    flexDirection: 'row',
+    backgroundColor: TOKENS.forest,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  posRibbonItem: { flex: 1 },
+  posRibbonLbl: { fontSize: 9.5, fontWeight: '800', color: '#A7F3D0', letterSpacing: 0.5 },
+  posRibbonVal: { fontSize: 12.5, fontWeight: '800', color: TOKENS.white, marginTop: 1 },
+  posRibbonDiv: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.2)', marginHorizontal: 8 },
   sectionCard: {
     backgroundColor: TOKENS.white,
     borderRadius: 16,
@@ -1181,6 +1496,16 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   pickerSearchInput: { flex: 1, paddingVertical: 9, fontSize: 13, color: TOKENS.ink },
+  catChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: TOKENS.surface,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+  },
+  catChipActive: { backgroundColor: TOKENS.forest, borderColor: TOKENS.forest },
+  catChipTxt: { fontSize: 11.5, fontWeight: '700', color: TOKENS.ink },
   dropdownList: {
     marginTop: 6,
     borderWidth: 1,
@@ -1225,15 +1550,21 @@ const styles = StyleSheet.create({
     borderColor: TOKENS.line,
     gap: 4,
   },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
+  segmentBtn: { flex: 1, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 8, alignItems: 'center' },
   segmentBtnActive: { backgroundColor: TOKENS.forest },
-  segmentText: { fontSize: 12, fontWeight: '700', color: TOKENS.secondary },
+  segmentText: { fontSize: 11.5, fontWeight: '700', color: TOKENS.secondary },
   segmentTextActive: { color: TOKENS.white },
+  presetRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  presetChip: {
+    flex: 1,
+    backgroundColor: TOKENS.mintSoft,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  presetChipTxt: { fontSize: 11.5, fontWeight: '800', color: TOKENS.forest },
   emptyCartBox: {
     marginTop: 12,
     paddingVertical: 20,
@@ -1375,6 +1706,28 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   successPillTxt: { fontSize: 11.5, fontWeight: '700', color: TOKENS.white },
+  billPreviewWrap: {
+    marginVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+    backgroundColor: TOKENS.surface,
+    overflow: 'hidden',
+    height: 180,
+  },
+  billPreviewImg: { width: '100%', height: '100%' },
+  inlineSlipCard: {
+    marginVertical: 8,
+    borderRadius: 12,
+    backgroundColor: TOKENS.surface,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+    padding: 12,
+  },
+  inlineSlipHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  inlineSlipBrand: { fontSize: 13.5, fontWeight: '900', color: TOKENS.forest },
+  inlineSlipAmt: { fontSize: 15, fontWeight: '900', color: TOKENS.ink },
+  inlineSlipSub: { fontSize: 11.5, color: TOKENS.secondary, marginTop: 4 },
   receiptActionGrid: { flexDirection: 'row', gap: 10, marginTop: 4 },
   receiptActionBtnPrimary: {
     flex: 1,
@@ -1386,7 +1739,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  receiptActionTxtPrimary: { fontSize: 13.5, fontWeight: '800', color: TOKENS.white },
+  receiptActionTxtPrimary: { fontSize: 13, fontWeight: '800', color: TOKENS.white },
   receiptActionBtnOutline: {
     flex: 1,
     flexDirection: 'row',
@@ -1399,7 +1752,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  receiptActionTxtOutline: { fontSize: 13.5, fontWeight: '800', color: TOKENS.forest },
+  receiptActionTxtOutline: { fontSize: 13, fontWeight: '800', color: TOKENS.forest },
   waShareBtn: {
     marginTop: 4,
     flexDirection: 'row',
@@ -1411,16 +1764,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   waShareTxt: { fontSize: 13.5, fontWeight: '800', color: TOKENS.white },
-  billPreviewWrap: {
-    marginVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: TOKENS.line,
-    backgroundColor: TOKENS.surface,
-    overflow: 'hidden',
-    height: 180,
-  },
-  billPreviewImg: { width: '100%', height: '100%' },
   extWaBtn: {
     marginTop: 10,
     flexDirection: 'row',
@@ -1444,6 +1787,4 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   receiptSecondaryTxt: { fontSize: 13, fontWeight: '800', color: TOKENS.ink },
-  doneLinkBtn: { alignItems: 'center', paddingVertical: 10 },
-  doneLinkTxt: { fontSize: 13, fontWeight: '700', color: TOKENS.muted },
 });

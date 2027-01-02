@@ -147,7 +147,31 @@ export const shareBillOnWhatsApp = async (bill, options = {}) => {
 };
 
 /**
- * Downloads the PDF invoice if the server endpoint is available; otherwise exports via Share sheet.
+ * Opens the full A4 Tax Invoice preview & export studio screen.
+ */
+export const openBillPreviewScreen = (billId, bill, options = {}) => {
+  const { navigation } = options;
+  if (!navigation) return false;
+  navigation.navigate('BusinessBillPreview', {
+    billId: billId || bill?._id || bill?.id || '',
+    bill: bill || {},
+    isSale: options.isSale !== false,
+    docNumber: options.docNumber || bill?.invoiceNumber || bill?.billNumber || 'BILL',
+    partyName: options.partyName || bill?.customerName || bill?.supplierName,
+    partyPhone: options.partyPhone || bill?.customerPhone || bill?.customer?.mobile || bill?.supplier?.mobile,
+    items: options.items,
+    subtotal: options.subtotal,
+    tax: options.tax,
+    grandTotal: options.grandTotal,
+    paidAmount: options.paidAmount,
+    statusLabel: options.statusLabel,
+  });
+  return true;
+};
+
+/**
+ * Downloads the PDF invoice if the server endpoint is available;
+ * otherwise opens the full-screen A4 Tax Invoice Preview & Export studio.
  */
 export const downloadBillDocument = async (billId, bill, options = {}) => {
   const type = options.isSale === false ? 'purchase' : 'sales';
@@ -157,21 +181,44 @@ export const downloadBillDocument = async (billId, bill, options = {}) => {
       const pdfUrl = await businessOsService.getBillPdfUrl(billId, type);
       try {
         await Linking.openURL(pdfUrl);
-        return;
+        return true;
       } catch (err) {
         console.warn('Linking PDF open error:', err.message);
       }
     }
   }
 
-  Alert.alert(
-    'Save / Export Bill',
-    'Direct PDF server download is unavailable on the current API host. You can save or share the complete Tax Invoice summary right now.',
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Save / Share Copy', onPress: () => shareBillSummary(bill, options) },
-    ]
-  );
+  if (options.navigation) {
+    return openBillPreviewScreen(billId, bill, options);
+  }
+
+  await shareBillSummary(bill, options);
+  return false;
+};
+
+const resolveOrCreateWhatsappChat = async (displayName, normalizedPhone, resolvedDigits, matchedChat) => {
+  if (matchedChat?._id && matchedChat.source === 'whatsapp') return matchedChat;
+
+  try {
+    const chats = await chatService.getChats(1, 100);
+    const found = chats.find(
+      (c) =>
+        String(c.phone || '').replace(/\D/g, '') === normalizedPhone ||
+        String(c.phone || '').replace(/\D/g, '') === resolvedDigits
+    );
+    if (found?._id && found.source === 'whatsapp') return found;
+  } catch (_) {}
+
+  try {
+    const created = await chatService.createChat({
+      name: displayName,
+      phone: normalizedPhone,
+      source: 'whatsapp',
+    });
+    if (created?._id) return created;
+  } catch (_) {}
+
+  return matchedChat || null;
 };
 
 /**
@@ -242,6 +289,26 @@ export const sendBillImageInFullChat = async (billId, bill, options = {}) => {
   }
 
   const normalizedPhone = resolvedDigits.length === 10 ? `91${resolvedDigits}` : resolvedDigits;
+  const pendingBillPreview = {
+    billId: billId || bill?._id || bill?.id || '',
+    docNumber,
+    partyName: displayName,
+    partyPhone: normalizedPhone,
+    grandTotal: Number(options.grandTotal ?? bill?.grandTotal ?? bill?.totalAmount ?? 0),
+    paidAmount: Number(options.paidAmount ?? bill?.paidAmount ?? 0),
+    statusLabel: options.statusLabel || bill?.paymentStatus || 'Recorded',
+    isSale: options.isSale !== false,
+    items: options.items || bill?.lineItems || bill?.products || [],
+    bill,
+  };
+
+  // Resolve/create WhatsApp-sourced chat BEFORE prepareBillWhatsappImage so new chats always have source='whatsapp'
+  let targetChat = await resolveOrCreateWhatsappChat(
+    displayName,
+    normalizedPhone,
+    resolvedDigits,
+    matchedChat
+  );
 
   if (billId) {
     try {
@@ -251,23 +318,15 @@ export const sendBillImageInFullChat = async (billId, bill, options = {}) => {
         billType,
       });
 
-      let targetChat = matchedChat || prepared?.chat || null;
-      if (!targetChat) {
-        const chats = await chatService.getChats(1, 100);
-        targetChat =
-          chats.find(
-            (c) =>
-              String(c.phone || '').replace(/\D/g, '') === normalizedPhone ||
-              String(c.phone || '').replace(/\D/g, '') === resolvedDigits
-          ) ||
-          (await chatService.createChat({ name: displayName, phone: normalizedPhone }));
+      if (!targetChat?._id && prepared?.chat?._id) {
+        targetChat = prepared.chat;
       }
 
       if (targetChat?._id && prepared?.fileUrl) {
         try {
           await chatService.sendMediaMessage({
             chatId: targetChat._id,
-            text: prepared.caption || `Invoice ${docNumber}`,
+            text: prepared.caption || `Invoice ${docNumber}\n${formatBillSummaryText(bill, options)}`,
             sender: 'me',
             media: {
               id: prepared.mediaId,
@@ -290,7 +349,10 @@ export const sendBillImageInFullChat = async (billId, bill, options = {}) => {
           }
         }
         if (navigation) {
-          navigation.navigate('ChatDetail', { chat: targetChat });
+          navigation.navigate('ChatDetail', {
+            chat: targetChat,
+            pendingBillPreview: { ...pendingBillPreview, imageUrl: prepared.fileUrl },
+          });
           return true;
         }
       }
@@ -299,27 +361,18 @@ export const sendBillImageInFullChat = async (billId, bill, options = {}) => {
     }
   }
 
-  // Graceful fallback: ensure MessBee chat exists, send invoice summary & open ChatDetail
-  try {
-    const chats = await chatService.getChats(1, 100);
-    const targetChat =
-      matchedChat ||
-      chats.find(
-        (c) =>
-          String(c.phone || '').replace(/\D/g, '') === normalizedPhone ||
-          String(c.phone || '').replace(/\D/g, '') === resolvedDigits
-      ) ||
-      (await chatService.createChat({ name: displayName, phone: normalizedPhone }));
-
-    if (targetChat?._id && navigation) {
-      const msg = formatBillSummaryText(bill, options);
-      try {
-        await chatService.sendMessage({ chatId: targetChat._id, text: msg, sender: 'me' });
-      } catch (_) {}
-      navigation.navigate('ChatDetail', { chat: targetChat });
-      return true;
-    }
-  } catch (_) {}
+  // Graceful fallback: ensure MessBee chat exists, send invoice summary & open ChatDetail with rich Tax Invoice preview banner
+  if (targetChat?._id && navigation) {
+    const msg = formatBillSummaryText(bill, options);
+    try {
+      await chatService.sendMessage({ chatId: targetChat._id, text: msg, sender: 'me' });
+    } catch (_) {}
+    navigation.navigate('ChatDetail', {
+      chat: targetChat,
+      pendingBillPreview,
+    });
+    return true;
+  }
 
   await shareBillOnWhatsApp(bill, options);
   return true;

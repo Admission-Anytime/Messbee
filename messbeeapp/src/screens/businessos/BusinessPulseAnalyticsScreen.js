@@ -114,10 +114,10 @@ export default function BusinessPulseAnalyticsScreen({ navigation, route }) {
   const topProducts = useMemo(() => {
     const map = {};
     salesList.forEach((s) => {
-      const items = Array.isArray(s.items) ? s.items : [];
+      const items = Array.isArray(s.items) ? s.items : Array.isArray(s.products) ? s.products : [];
       items.forEach((it) => {
-        const name = it.productName || it.name || it.productId?.name || 'Product';
-        const amt = Number(it.total ?? it.lineTotal ?? Number(it.quantity ?? 1) * Number(it.price ?? 0));
+        const name = it.productName || it.name || it.product?.name || it.productId?.name || 'Product';
+        const amt = Number(it.total ?? it.lineTotal ?? Number(it.quantity ?? 1) * Number(it.sellingPrice ?? it.price ?? 0));
         const qty = Number(it.quantity ?? it.qty ?? 1);
         if (!map[name]) map[name] = { name, amt: 0, qty: 0 };
         map[name].amt += amt;
@@ -263,7 +263,7 @@ export default function BusinessPulseAnalyticsScreen({ navigation, route }) {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>{p.billNumber || `PUR-${idx + 1}`}</Text>
-                      <Text style={styles.rowSub}>{p.supplierName || p.supplierId?.name || 'Supplier'}</Text>
+                      <Text style={styles.rowSub}>{p.supplier?.companyName || p.supplier?.contactPerson || p.supplierName || p.supplierId?.name || 'Supplier'}</Text>
                     </View>
                     <Text style={styles.rowAmt}>{formatCurrency(p.grandTotal ?? p.totalAmount ?? 0)}</Text>
                   </TouchableOpacity>
@@ -305,7 +305,7 @@ export default function BusinessPulseAnalyticsScreen({ navigation, route }) {
                           { color: item._out ? COLORS.red : COLORS.amber },
                         ]}
                       >
-                        {item._out ? 'Out of Stock' : `${Number(item.stock ?? 0)} left`}
+                        {item._out ? 'Out of Stock' : `${Number(item.currentStock ?? item.stock ?? 0)} left`}
                       </Text>
                     </View>
                   </TouchableOpacity>
@@ -321,12 +321,12 @@ export default function BusinessPulseAnalyticsScreen({ navigation, route }) {
                 <Text style={styles.emptyText}>No stock movement logs yet.</Text>
               ) : (
                 logs.slice(0, 15).map((log, idx) => {
-                  const delta = Number(log.quantityChange ?? log.change ?? 0);
+                  const delta = Number(log.quantity ?? log.quantityChange ?? log.change ?? 0);
                   return (
                     <View key={log._id || idx} style={styles.listRow}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowTitle}>
-                          {log.productId?.name || log.productName || 'Inventory Item'}
+                          {log.product?.name || log.productId?.name || log.productName || 'Inventory Item'}
                         </Text>
                         <Text style={styles.rowSub}>{log.notes || log.type || 'Adjustment'}</Text>
                       </View>

@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Modal,
   TextInput,
   ActivityIndicator,
   Alert,
@@ -77,7 +76,7 @@ export default function BusinessOsHubScreen({ navigation }) {
         settingsRes,
         notifList,
       ] = await Promise.all([
-        authService.getStoredUser().catch(() => null),
+        authService.getCurrentUser().catch(() => null),
         warehouseService.getWarehouses(),
         commerceService.getProducts().catch(() => []),
         salesService.getSales('', 1, 50).catch(() => []),
@@ -160,6 +159,132 @@ export default function BusinessOsHubScreen({ navigation }) {
   };
 
   const totalBillsCount = sales.length + purchases.length;
+
+  if (createBranchVisible) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.brandRow} onPress={() => setCreateBranchVisible(false)}>
+            <Ionicons name="arrow-back" size={20} color="#0F172A" />
+            <Text style={styles.sheetTitle}>Add New Branch / Godown</Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          <View style={styles.dialogCard}>
+            <TextInput
+              style={styles.dialogInput}
+              value={newBranchName}
+              onChangeText={setNewBranchName}
+              placeholder="Branch Name (e.g. Delhi Store) *"
+              placeholderTextColor="#94A3B8"
+            />
+            <TextInput
+              style={styles.dialogInput}
+              value={newBranchCode}
+              onChangeText={setNewBranchCode}
+              autoCapitalize="characters"
+              placeholder="Branch Code (e.g. DEL-01) *"
+              placeholderTextColor="#94A3B8"
+            />
+            <TextInput
+              style={styles.dialogInput}
+              value={newBranchAddress}
+              onChangeText={setNewBranchAddress}
+              placeholder="Address (Optional)"
+              placeholderTextColor="#94A3B8"
+            />
+            <View style={styles.dialogActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setCreateBranchVisible(false)} disabled={savingBranch}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.createBtn} onPress={handleCreateBranch} disabled={savingBranch}>
+                <Text style={styles.createBtnText}>{savingBranch ? 'Saving...' : 'Create Branch'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (branchModalVisible) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <View style={styles.headerTopRow}>
+            <TouchableOpacity style={styles.brandRow} onPress={() => setBranchModalVisible(false)}>
+              <Ionicons name="arrow-back" size={20} color="#0F172A" />
+              <Text style={styles.sheetTitle}>Select Branch / Warehouse</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => { setBranchModalVisible(false); setCreateBranchVisible(true); }}>
+              <Text style={styles.sheetAction}>+ Add Branch</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          <TouchableOpacity
+            style={[styles.branchOption, !selectedBranch && styles.branchOptionActive]}
+            onPress={() => { setSelectedBranch(null); setBranchModalVisible(false); }}
+          >
+            <Text style={styles.branchOptTitle}>All Branches ({warehouses.length})</Text>
+            {!selectedBranch && <Ionicons name="checkmark-circle" size={18} color="#10B981" />}
+          </TouchableOpacity>
+          {warehouses.map((w) => (
+            <TouchableOpacity
+              key={w._id}
+              style={[styles.branchOption, selectedBranch?._id === w._id && styles.branchOptionActive]}
+              onPress={() => { setSelectedBranch(w); setBranchModalVisible(false); }}
+            >
+              <View>
+                <Text style={styles.branchOptTitle}>{w.name}</Text>
+                <Text style={styles.branchOptSub}>{w.code} · {w.type}</Text>
+              </View>
+              {selectedBranch?._id === w._id && <Ionicons name="checkmark-circle" size={18} color="#10B981" />}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (quickAddVisible) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.brandRow} onPress={() => setQuickAddVisible(false)}>
+            <Ionicons name="arrow-back" size={20} color="#0F172A" />
+            <Text style={styles.sheetTitle}>Quick Create</Text>
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          {[
+            { title: 'Create Sales Invoice', sub: 'Generate GST bill for customer', icon: 'receipt-outline', route: 'BusinessQuickBilling' },
+            { title: 'Create Purchase Bill', sub: 'Record inward supplier stock', icon: 'cart-outline', route: 'CreatePurchaseBill' },
+            { title: 'Add New Product', sub: 'Add item to Inventory Master', icon: 'cube-outline', route: 'BusinessProductForm' },
+            { title: 'Adjust Stock', sub: 'Update warehouse stock levels', icon: 'construct-outline', route: 'StockAdjustment' },
+          ].map((item) => (
+            <TouchableOpacity
+              key={item.route}
+              style={styles.quickRow}
+              onPress={() => { setQuickAddVisible(false); navigation.navigate(item.route); }}
+            >
+              <View style={styles.quickIconBox}>
+                <Ionicons name={item.icon} size={20} color="#059669" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.quickTitle}>{item.title}</Text>
+                <Text style={styles.quickSub}>{item.sub}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -303,111 +428,6 @@ export default function BusinessOsHubScreen({ navigation }) {
           <Text style={[styles.tabLabel, activeTab === 'network' && styles.tabLabelActive]}>Network</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Branch Switcher Modal */}
-      <Modal visible={branchModalVisible} transparent animationType="slide" onRequestClose={() => setBranchModalVisible(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setBranchModalVisible(false)}>
-          <View style={styles.sheet}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Select Branch / Warehouse</Text>
-              <TouchableOpacity onPress={() => { setBranchModalVisible(false); setCreateBranchVisible(true); }}>
-                <Text style={styles.sheetAction}>+ Add Branch</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 320 }}>
-              <TouchableOpacity
-                style={[styles.branchOption, !selectedBranch && styles.branchOptionActive]}
-                onPress={() => { setSelectedBranch(null); setBranchModalVisible(false); }}
-              >
-                <Text style={styles.branchOptTitle}>All Branches ({warehouses.length})</Text>
-                {!selectedBranch && <Ionicons name="checkmark-circle" size={18} color="#10B981" />}
-              </TouchableOpacity>
-              {warehouses.map((w) => (
-                <TouchableOpacity
-                  key={w._id}
-                  style={[styles.branchOption, selectedBranch?._id === w._id && styles.branchOptionActive]}
-                  onPress={() => { setSelectedBranch(w); setBranchModalVisible(false); }}
-                >
-                  <View>
-                    <Text style={styles.branchOptTitle}>{w.name}</Text>
-                    <Text style={styles.branchOptSub}>{w.code} · {w.type}</Text>
-                  </View>
-                  {selectedBranch?._id === w._id && <Ionicons name="checkmark-circle" size={18} color="#10B981" />}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* Quick Action (+) Modal */}
-      <Modal visible={quickAddVisible} transparent animationType="fade" onRequestClose={() => setQuickAddVisible(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setQuickAddVisible(false)}>
-          <View style={styles.sheet}>
-            <Text style={[styles.sheetTitle, { marginBottom: 14 }]}>Quick Create</Text>
-            {[
-              { title: 'Create Sales Invoice', sub: 'Generate GST bill for customer', icon: 'receipt-outline', route: 'CreateSalesInvoice' },
-              { title: 'Create Purchase Bill', sub: 'Record inward supplier stock', icon: 'cart-outline', route: 'CreatePurchaseBill' },
-              { title: 'Add New Product', sub: 'Add item to Inventory Master', icon: 'cube-outline', route: 'BusinessProductForm' },
-              { title: 'Adjust Stock', sub: 'Update warehouse stock levels', icon: 'construct-outline', route: 'StockAdjustment' },
-            ].map((item) => (
-              <TouchableOpacity
-                key={item.route}
-                style={styles.quickRow}
-                onPress={() => { setQuickAddVisible(false); navigation.navigate(item.route); }}
-              >
-                <View style={styles.quickIconBox}>
-                  <Ionicons name={item.icon} size={20} color="#059669" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.quickTitle}>{item.title}</Text>
-                  <Text style={styles.quickSub}>{item.sub}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-            ))}
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* Create Branch Modal */}
-      <Modal visible={createBranchVisible} transparent animationType="slide" onRequestClose={() => setCreateBranchVisible(false)}>
-        <View style={styles.centerOverlay}>
-          <View style={styles.dialogCard}>
-            <Text style={styles.sheetTitle}>Add New Branch / Godown</Text>
-            <TextInput
-              style={styles.dialogInput}
-              value={newBranchName}
-              onChangeText={setNewBranchName}
-              placeholder="Branch Name (e.g. Delhi Store) *"
-              placeholderTextColor="#94A3B8"
-            />
-            <TextInput
-              style={styles.dialogInput}
-              value={newBranchCode}
-              onChangeText={setNewBranchCode}
-              autoCapitalize="characters"
-              placeholder="Branch Code (e.g. DEL-01) *"
-              placeholderTextColor="#94A3B8"
-            />
-            <TextInput
-              style={styles.dialogInput}
-              value={newBranchAddress}
-              onChangeText={setNewBranchAddress}
-              placeholder="Address (Optional)"
-              placeholderTextColor="#94A3B8"
-            />
-            <View style={styles.dialogActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setCreateBranchVisible(false)} disabled={savingBranch}>
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.createBtn} onPress={handleCreateBranch} disabled={savingBranch}>
-                <Text style={styles.createBtnText}>{savingBranch ? 'Saving...' : 'Create Branch'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

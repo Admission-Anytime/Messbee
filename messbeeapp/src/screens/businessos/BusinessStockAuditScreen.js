@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -95,7 +94,7 @@ export default function BusinessStockAuditScreen({ navigation }) {
         : logs;
     if (!q) return base;
     return base.filter((item) => {
-      const name = String(item.name || item.productId?.name || item.productName || '').toLowerCase();
+      const name = String(item.name || item.product?.name || item.productId?.name || item.productName || '').toLowerCase();
       const sku = String(item.sku || '').toLowerCase();
       const note = String(item.notes || '').toLowerCase();
       return name.includes(q) || sku.includes(q) || note.includes(q);
@@ -104,7 +103,7 @@ export default function BusinessStockAuditScreen({ navigation }) {
 
   const openAdjust = (item) => {
     setSelectedProd(item);
-    setNewStock(String(Number(item.stock ?? 0)));
+    setNewStock(String(Number(item.currentStock ?? item.stock ?? 0)));
     setNotes('Physical stock audit recount');
     setErrors({});
   };
@@ -133,20 +132,27 @@ export default function BusinessStockAuditScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={() => (selectedProd ? setSelectedProd(null) : navigation.goBack())}
+        >
           <Ionicons name="arrow-back" size={20} color={COLORS.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerEyebrow}>INVENTORY CONTROL</Text>
-          <Text style={styles.headerTitle}>Stock Audit & Alerts</Text>
+          <Text style={styles.headerTitle}>
+            {selectedProd ? 'Update Physical Count' : 'Stock Audit & Alerts'}
+          </Text>
         </View>
-        <TouchableOpacity
-          style={styles.restockBtn}
-          onPress={() => navigation.navigate('CreatePurchaseBill')}
-        >
-          <Ionicons name="add" size={16} color="#FFFFFF" />
-          <Text style={styles.restockBtnText}>Restock</Text>
-        </TouchableOpacity>
+        {!selectedProd && (
+          <TouchableOpacity
+            style={styles.restockBtn}
+            onPress={() => navigation.navigate('CreatePurchaseBill')}
+          >
+            <Ionicons name="add" size={16} color="#FFFFFF" />
+            <Text style={styles.restockBtnText}>Restock</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {loading ? (
@@ -154,6 +160,47 @@ export default function BusinessStockAuditScreen({ navigation }) {
           <ActivityIndicator size="large" color={COLORS.brand} />
           <Text style={styles.loaderText}>Running live stock audit...</Text>
         </View>
+      ) : selectedProd ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.card}>
+            <Text style={styles.modalTitle}>{selectedProd.name}</Text>
+            <Text style={styles.modalSub}>
+              SKU: {selectedProd.sku || '—'} · Current Recorded Stock:{' '}
+              {Number(selectedProd.currentStock ?? selectedProd.stock ?? 0)}
+            </Text>
+
+            <Text style={styles.inputLabel}>Counted Stock Quantity *</Text>
+            <TextInput
+              style={styles.input}
+              value={newStock}
+              onChangeText={setNewStock}
+              keyboardType="numeric"
+              placeholder="0"
+            />
+            {!!errors.newStock && <Text style={styles.errText}>{errors.newStock}</Text>}
+
+            <Text style={styles.inputLabel}>Audit Note *</Text>
+            <TextInput
+              style={styles.input}
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Reason for stock update"
+            />
+            {!!errors.notes && <Text style={styles.errText}>{errors.notes}</Text>}
+
+            <TouchableOpacity
+              style={[styles.submitBtn, saving && { opacity: 0.7 }]}
+              onPress={handleSaveAdjustment}
+              disabled={saving}
+            >
+              {saving ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.submitBtnText}>Save Stock Count</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       ) : (
         <ScrollView
           style={styles.scroll}
@@ -162,6 +209,30 @@ export default function BusinessStockAuditScreen({ navigation }) {
           showsVerticalScrollIndicator={false}
         >
           {/* Summary Strip */}
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#ECFDF5',
+              borderWidth: 1,
+              borderColor: '#A7F3D0',
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 10,
+            }}
+            onPress={() => navigation.navigate('StockCount')}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0C3B2A' }}>
+                Warehouse Cycle &amp; Full Stock Counts
+              </Text>
+              <Text style={{ fontSize: 11.5, color: '#047857', marginTop: 1 }}>
+                Open formal stock count sessions with variance posting
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#059669" />
+          </TouchableOpacity>
           <View style={styles.summaryRow}>
             <View style={[styles.summaryTile, { backgroundColor: COLORS.amberSoft }]}>
               <Text style={[styles.summaryVal, { color: COLORS.amber }]}>{lowStock.length}</Text>
@@ -217,7 +288,7 @@ export default function BusinessStockAuditScreen({ navigation }) {
           ) : activeTab === 'logs' ? (
             <View style={styles.card}>
               {visibleList.map((log, idx) => {
-                const delta = Number(log.quantityChange ?? log.change ?? 0);
+                const delta = Number(log.quantity ?? log.quantityChange ?? log.change ?? 0);
                 return (
                   <View
                     key={log._id || idx}
@@ -225,7 +296,7 @@ export default function BusinessStockAuditScreen({ navigation }) {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.itemName}>
-                        {log.productId?.name || log.productName || 'Inventory Item'}
+                        {log.product?.name || log.productId?.name || log.productName || 'Inventory Item'}
                       </Text>
                       <Text style={styles.itemMeta}>
                         {log.type || 'ADJUST'} • {log.notes || 'Stock update'}
@@ -240,7 +311,7 @@ export default function BusinessStockAuditScreen({ navigation }) {
             </View>
           ) : (
             visibleList.map((item, idx) => {
-              const qty = Number(item.stock ?? 0);
+              const qty = Number(item.currentStock ?? item.stock ?? 0);
               const isOut = qty <= 0;
               return (
                 <View key={item._id || idx} style={styles.itemCard}>
@@ -274,48 +345,6 @@ export default function BusinessStockAuditScreen({ navigation }) {
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Adjust Stock Modal */}
-      <Modal visible={!!selectedProd} transparent animationType="slide" onRequestClose={() => setSelectedProd(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Update Physical Count</Text>
-              <TouchableOpacity onPress={() => setSelectedProd(null)}>
-                <Ionicons name="close" size={22} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.modalSub}>{selectedProd?.name}</Text>
-
-            <Text style={styles.inputLabel}>Counted Stock Quantity *</Text>
-            <TextInput
-              style={styles.input}
-              value={newStock}
-              onChangeText={setNewStock}
-              keyboardType="numeric"
-              placeholder="0"
-            />
-            {!!errors.newStock && <Text style={styles.errText}>{errors.newStock}</Text>}
-
-            <Text style={styles.inputLabel}>Audit Note *</Text>
-            <TextInput
-              style={styles.input}
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Reason for stock update"
-            />
-            {!!errors.notes && <Text style={styles.errText}>{errors.notes}</Text>}
-
-            <TouchableOpacity
-              style={[styles.submitBtn, saving && { opacity: 0.7 }]}
-              onPress={handleSaveAdjustment}
-              disabled={saving}
-            >
-              {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.submitBtnText}>Save Stock Count</Text>}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }

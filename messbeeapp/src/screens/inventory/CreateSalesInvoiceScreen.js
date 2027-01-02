@@ -90,19 +90,52 @@ export default function CreateSalesInvoiceScreen({ navigation }) {
   };
 
   const totals = useMemo(() => {
+    const rawSub = items.reduce(
+      (sum, it) => sum + Math.max(0, Number(it.quantity || 0)) * Math.max(0, Number(it.unitPrice || 0)),
+      0
+    );
+    const reqDiscount = Math.min(rawSub, Math.max(0, Number(discountAmount || 0)));
+    let remainingDisc = reqDiscount;
     let subtotal = 0;
     let totalGst = 0;
-    items.forEach((it) => {
+    let grandTotal = 0;
+
+    const linePayloads = items.map((it, idx) => {
       const qty = Math.max(0, Number(it.quantity || 0));
       const rate = Math.max(0, Number(it.unitPrice || 0));
       const gst = Math.max(0, Number(it.gstRate || 0));
-      const lineSub = qty * rate;
-      subtotal += lineSub;
-      totalGst += (lineSub * gst) / 100;
+      const gross = qty * rate;
+      let lineDisc = 0;
+      if (rawSub > 0 && reqDiscount > 0) {
+        lineDisc =
+          idx === items.length - 1
+            ? Math.min(gross, Math.round((remainingDisc + Number.EPSILON) * 100) / 100)
+            : Math.min(gross, Math.round(((reqDiscount * (gross / rawSub)) + Number.EPSILON) * 100) / 100);
+        remainingDisc = Math.max(0, remainingDisc - lineDisc);
+      }
+      const net = Math.max(0, gross - lineDisc);
+      const tax = (net * gst) / 100;
+      const lineTotal = Math.round((net + tax + Number.EPSILON) * 100) / 100;
+      subtotal += gross;
+      totalGst += tax;
+      grandTotal = Math.round((grandTotal + lineTotal + Number.EPSILON) * 100) / 100;
+      return {
+        product: it.productId,
+        quantity: qty,
+        sellingPrice: rate,
+        discount: lineDisc,
+        gst,
+        total: lineTotal,
+      };
     });
-    const discount = Math.max(0, Number(discountAmount || 0));
-    const grandTotal = Math.max(0, subtotal + totalGst - discount);
-    return { subtotal, totalGst, discount, grandTotal };
+
+    return {
+      subtotal: Math.round((subtotal + Number.EPSILON) * 100) / 100,
+      totalGst: Math.round((totalGst + Number.EPSILON) * 100) / 100,
+      discount: Math.round((reqDiscount + Number.EPSILON) * 100) / 100,
+      grandTotal,
+      linePayloads,
+    };
   }, [items, discountAmount]);
 
   const handleCreateInvoice = async () => {
@@ -151,20 +184,7 @@ export default function CreateSalesInvoiceScreen({ navigation }) {
       await salesService.createSale({
         customer: selectedCustomer._id,
         invoiceNumber: invoiceNumber.trim(),
-        products: items.map((i) => {
-          const qty = Number(i.quantity);
-          const price = Number(i.unitPrice || 0);
-          const gstPct = Number(i.gstRate || 0);
-          const lineSub = qty * price;
-          return {
-            product: i.productId,
-            quantity: qty,
-            sellingPrice: price,
-            discount: 0,
-            gst: gstPct,
-            total: lineSub + (lineSub * gstPct) / 100,
-          };
-        }),
+        products: totals.linePayloads,
         grandTotal: totals.grandTotal,
       });
       Alert.alert('Sales Invoice Created', 'Invoice saved and inventory updated.', [
@@ -211,11 +231,11 @@ export default function CreateSalesInvoiceScreen({ navigation }) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.selectorTitle}>
-                {selectedCustomer ? selectedCustomer.name : 'Choose a customer'}
+                {selectedCustomer ? (selectedCustomer.customerName || selectedCustomer.name) : 'Choose a customer'}
               </Text>
               <Text style={styles.selectorSub}>
                 {selectedCustomer
-                  ? `${selectedCustomer.phone || ''} ${selectedCustomer.gstin ? `• GSTIN: ${selectedCustomer.gstin}` : ''}`
+                  ? `${selectedCustomer.mobile || selectedCustomer.phone || ''} ${selectedCustomer.gstNumber || selectedCustomer.gstin ? `• GSTIN: ${selectedCustomer.gstNumber || selectedCustomer.gstin}` : ''}`
                   : 'Tap to select customer'}
               </Text>
             </View>
@@ -356,8 +376,8 @@ export default function CreateSalesInvoiceScreen({ navigation }) {
                       setShowCustomerModal(false);
                     }}
                   >
-                    <Text style={styles.pickName}>{c.name}</Text>
-                    <Text style={styles.pickSub}>{c.phone || c.email || 'Customer'}</Text>
+                    <Text style={styles.pickName}>{c.customerName || c.name}</Text>
+                    <Text style={styles.pickSub}>{c.mobile || c.phone || c.email || 'Customer'}</Text>
                   </TouchableOpacity>
                 ))
               )}

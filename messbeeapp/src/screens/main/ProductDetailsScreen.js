@@ -55,13 +55,14 @@ export default function ProductDetailsScreen({ route, navigation }) {
     const dailyBuckets = {};
 
     sales.forEach((sale) => {
-      const items = Array.isArray(sale.items) ? sale.items : [];
+      const items = Array.isArray(sale.products) ? sale.products : Array.isArray(sale.items) ? sale.items : [];
       items.forEach((item) => {
         const matchId = pid && String(item.product?._id || item.product || '') === pid;
-        const matchName = pname && String(item.name || item.productName || '').toLowerCase() === pname;
+        const matchName = pname && String(item.product?.name || item.name || item.productName || '').toLowerCase() === pname;
         if (matchId || matchName) {
           const qty = Number(item.quantity || 1);
-          const amt = Number(item.total || item.price * qty || 0);
+          const rate = Number(item.sellingPrice ?? item.price ?? 0);
+          const amt = Number(item.total || rate * qty || 0);
           unitsSold += qty;
           revenue += amt;
           const dayKey = sale.createdAt

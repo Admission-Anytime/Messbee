@@ -195,17 +195,61 @@ export default function BusinessPurchaseWorkflowScreen({ navigation }) {
               <Text style={styles.emptySub}>Create a purchase bill or add suppliers to get started.</Text>
             </View>
           ) : activeTab === 'bills' ? (
-            filteredList.map((p, idx) => (
-              <View key={p._id || idx} style={styles.rowCard}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>{p.billNumber || p.invoiceNumber || `PUR-${idx + 1}`}</Text>
-                  <Text style={styles.rowSub}>
-                    {p.supplierName || p.supplier?.companyName || 'Supplier'} • {(p.products || p.items || []).length} item(s)
-                  </Text>
-                </View>
-                <Text style={styles.rowAmt}>{formatCurrency(p.grandTotal ?? p.totalAmount ?? 0)}</Text>
-              </View>
-            ))
+            filteredList.map((p, idx) => {
+              const verified = String(p.status || '').toLowerCase() === 'verified';
+              return (
+                <TouchableOpacity
+                  key={p._id || idx}
+                  style={styles.rowCard}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    if (!verified) {
+                      navigation.navigate('BusinessGrnVerify', {
+                        purchaseId: p._id,
+                        code: p.billNumber || p.invoiceNumber || `PUR-${idx + 1}`,
+                        supplierName: p.supplierName || p.supplier?.companyName || 'Supplier',
+                        location: p.warehouse?.name || 'Main Warehouse',
+                        amount: p.grandTotal ?? p.totalAmount ?? 0,
+                        verified,
+                        purchase: p,
+                      });
+                    } else {
+                      navigation.navigate('BusinessBillDetail', {
+                        billType: 'purchase',
+                        billId: p._id || p.id,
+                        billData: p,
+                      });
+                    }
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>
+                      {p.billNumber || p.invoiceNumber || `PUR-${idx + 1}`}
+                    </Text>
+                    <Text style={styles.rowSub}>
+                      {p.supplierName || p.supplier?.companyName || 'Supplier'} •{' '}
+                      {(p.products || p.items || []).length} item(s) •{' '}
+                      {verified ? 'GRN Verified' : 'Awaiting GRN'}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={styles.rowAmt}>
+                      {formatCurrency(p.grandTotal ?? p.totalAmount ?? 0)}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: '800',
+                        color: verified ? COLORS.brand : COLORS.amber,
+                        marginTop: 2,
+                      }}
+                    >
+                      {verified ? 'View Bill >' : 'Verify GRN >'}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })
           ) : activeTab === 'restock' ? (
             filteredList.map((it, idx) => (
               <View key={it._id || idx} style={styles.rowCard}>
@@ -215,12 +259,12 @@ export default function BusinessPurchaseWorkflowScreen({ navigation }) {
                 </View>
                 <View style={[styles.badge, { backgroundColor: it._out ? COLORS.redSoft : COLORS.amberSoft }]}>
                   <Text style={[styles.badgeText, { color: it._out ? COLORS.red : COLORS.amber }]}>
-                    {it._out ? 'Out' : `${Number(it.stock ?? 0)} left`}
+                    {it._out ? 'Out' : `${Number(it.currentStock ?? it.stock ?? 0)} left`}
                   </Text>
                 </View>
                 <TouchableOpacity
                   style={styles.orderBtn}
-                  onPress={() => navigation.navigate('CreatePurchaseBill')}
+                  onPress={() => navigation.navigate('CreatePurchaseBill', { prefillProduct: it })}
                 >
                   <Text style={styles.orderBtnText}>Order</Text>
                 </TouchableOpacity>
@@ -231,7 +275,13 @@ export default function BusinessPurchaseWorkflowScreen({ navigation }) {
               <TouchableOpacity
                 key={s._id || idx}
                 style={styles.rowCard}
-                onPress={() => navigation.navigate('SuppliersPurchases')}
+                onPress={() =>
+                  navigation.navigate('BusinessPartyDetail', {
+                    partyType: 'supplier',
+                    partyId: s._id || s.id,
+                    partyData: { ...s, name: s.companyName || s.name, phone: s.mobile || s.phone },
+                  })
+                }
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>{s.companyName || s.name || 'Supplier'}</Text>

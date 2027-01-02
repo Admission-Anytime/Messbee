@@ -1,39 +1,42 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   businessOsService,
   commerceService,
+  purchaseService,
   reportsService,
   salesService,
   warehouseService,
 } from '../../services/api';
 
 const TOKENS = {
-  forest: '#0f3d2e',
-  ink: '#172a23',
-  muted: '#50645a',
-  surface: '#f6f8f7',
-  line: '#e1e9e4',
-  white: '#ffffff',
-  mintBtn: '#d9f0cb',
-  mintSoft: '#e8f3ee',
-  amberBg: '#fef7e6',
-  amberText: '#b45309',
-  blueBg: '#eef4ff',
-  blueText: '#2563eb',
-  redBg: '#fef2f2',
-  redText: '#dc2626',
+  forest: '#0F3D2E',
+  brand: '#135D3E',
+  ink: '#0F172A',
+  muted: '#64748B',
+  surface: '#F4F7F5',
+  line: '#DCE6E0',
+  white: '#FFFFFF',
+  mintBtn: '#D9F0CB',
+  mintSoft: '#E6F4ED',
+  amberBg: '#FEF3C7',
+  amberText: '#B45309',
+  blueBg: '#EFF6FF',
+  blueText: '#1D4ED8',
+  redBg: '#FEE2E2',
+  redText: '#DC2626',
 };
 
 const formatINR = (val) => {
@@ -44,21 +47,29 @@ const formatINR = (val) => {
 
 export default function BusinessAnalyticsScreen({ navigation, route }) {
   const selectedBranch = route?.params?.selectedBranch || null;
+  const aiPreset = route?.params?.aiPreset || '';
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [compareModal, setCompareModal] = useState(false);
+  const [period, setPeriod] = useState('all'); // 'today' | '7d' | '30d' | 'all'
   const [dashboardStats, setDashboardStats] = useState(null);
   const [pulseData, setPulseData] = useState(null);
   const [sales, setSales] = useState([]);
+  const [purchases, setPurchases] = useState([]);
   const [products, setProducts] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
 
+  // Inline MessBee AI Partner Q&A
+  const [aiPrompt, setAiPrompt] = useState(aiPreset || 'Compare Branch Sales');
+  const [aiReply, setAiReply] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
   const loadData = useCallback(async () => {
     try {
-      const [dash, sls, prods, whs, pulse] = await Promise.all([
+      const [dash, sls, purs, prods, whs, pulse] = await Promise.all([
         reportsService.getDashboardStats(),
-        salesService.getSales('', 1, 50),
+        salesService.getSales('', 1, 100),
+        purchaseService.getPurchases(1, 80),
         commerceService.getProducts(),
         warehouseService.getWarehouses(),
         businessOsService.getPulse(selectedBranch?._id || null),
@@ -66,6 +77,7 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
       setDashboardStats(dash);
       setPulseData(pulse);
       setSales(Array.isArray(sls) ? sls : []);
+      setPurchases(Array.isArray(purs) ? purs : []);
       setProducts(Array.isArray(prods) ? prods : []);
       setWarehouses(Array.isArray(whs) ? whs : []);
     } catch (err) {
@@ -76,20 +88,81 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
     }
   }, [selectedBranch?._id]);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
+
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (aiPreset) {
+      setAiPrompt(aiPreset);
+      setAiLoading(true);
+      businessOsService
+        .askAiPartner(aiPreset, selectedBranch?._id || null)
+        .then((res) => setAiReply(res))
+        .catch(() => {})
+        .finally(() => setAiLoading(false));
+    }
+  }, [aiPreset, selectedBranch?._id]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     loadData();
   }, [loadData]);
 
+  const isWithinPeriod = useCallback(
+    (dateVal) => {
+      if (period === 'all') return true;
+      const d = new Date(dateVal || Date.now());
+      if (Number.isNaN(d.getTime())) return true;
+      const now = new Date();
+      const diffDays = (now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24);
+      if (period === 'today') {
+        return d.toDateString() === now.toDateString();
+      }
+      if (period === '7d') return diffDays <= 7;
+      if (period === '30d') return diffDays <= 30;
+      return true;
+    },
+    [period]
+  );
+
+  const periodSales = useMemo(
+    () =>
+      sales.filter((s) => {
+        if (selectedBranch?._id) {
+          const wh = String(s.warehouse?._id || s.warehouse || '');
+          if (wh !== String(selectedBranch._id)) return false;
+        }
+        return isWithinPeriod(s.salesDate || s.createdAt);
+      }),
+    [isWithinPeriod, sales, selectedBranch?._id]
+  );
+
+  const periodPurchases = useMemo(
+    () =>
+      purchases.filter((p) => {
+        if (selectedBranch?._id) {
+          const wh = String(p.warehouse?._id || p.warehouse || '');
+          if (wh !== String(selectedBranch._id)) return false;
+        }
+        return isWithinPeriod(p.purchaseDate || p.createdAt);
+      }),
+    [isWithinPeriod, purchases, selectedBranch?._id]
+  );
+
   const totalSales = useMemo(() => {
-    if (pulseData?.totalSales !== undefined) return Number(pulseData.totalSales || 0);
-    if (dashboardStats?.monthlySales !== undefined) return Number(dashboardStats.monthlySales || 0);
-    return sales.reduce((acc, s) => acc + Number(s.grandTotal ?? s.totalAmount ?? 0), 0);
-  }, [dashboardStats, pulseData, sales]);
+    if (period === 'all' && pulseData?.totalSales !== undefined && !selectedBranch) {
+      return Number(pulseData.totalSales || 0);
+    }
+    return periodSales.reduce((acc, s) => acc + Number(s.grandTotal ?? s.totalAmount ?? 0), 0);
+  }, [period, periodSales, pulseData, selectedBranch]);
+
+  const totalPurchases = useMemo(
+    () => periodPurchases.reduce((acc, p) => acc + Number(p.grandTotal ?? p.totalAmount ?? 0), 0),
+    [periodPurchases]
+  );
 
   const lowStockCount = useMemo(() => {
     if (pulseData?.lowStockCount !== undefined) return Number(pulseData.lowStockCount || 0);
@@ -101,54 +174,115 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
   }, [products, pulseData]);
 
   const pendingCount = useMemo(() => {
-    if (pulseData?.pendingActions !== undefined) return Number(pulseData.pendingActions || 0);
-    return sales.filter((s) => {
-      const st = String(s.paymentStatus || '').toLowerCase();
-      return st === 'unpaid' || st === 'pending' || st === 'partial';
+    return periodSales.filter((s) => {
+      const grand = Number(s.grandTotal ?? s.totalAmount ?? 0);
+      const paid = Number(
+        s.paidAmount ?? (String(s.paymentStatus || '').toLowerCase() === 'paid' ? grand : 0)
+      );
+      return grand - paid > 0;
     }).length;
-  }, [pulseData, sales]);
+  }, [periodSales]);
 
   const paymentMix = useMemo(() => {
-    if (pulseData?.paymentMix) return pulseData.paymentMix;
     let cash = 0;
     let upi = 0;
-    let khata = 0;
-    sales.forEach((s) => {
-      const amt = Number(s.grandTotal ?? s.totalAmount ?? 0);
+    let khataDue = 0;
+    periodSales.forEach((s) => {
+      const grand = Number(s.grandTotal ?? s.totalAmount ?? 0);
+      const paid = Number(
+        s.paidAmount ?? (String(s.paymentStatus || '').toLowerCase() === 'paid' ? grand : 0)
+      );
       const mode = String(s.paymentMode || '').toLowerCase();
-      if (mode.includes('upi')) upi += amt;
-      else if (mode.includes('cash')) cash += amt;
-      else khata += amt;
+      if (paid > 0) {
+        if (mode.includes('upi')) upi += paid;
+        else if (mode.includes('cash')) cash += paid;
+      }
+      khataDue += Math.max(0, grand - paid);
     });
-    return { cash, upi, khata };
-  }, [pulseData, sales]);
+    return { cash, upi, khataDue };
+  }, [periodSales]);
+
+  const topProducts = useMemo(() => {
+    const map = {};
+    periodSales.forEach((s) => {
+      (s.products || []).forEach((it) => {
+        const name = it.product?.name || it.productName || it.name || 'SKU';
+        const qty = Number(it.quantity ?? 1);
+        const rev = Number(it.total ?? 0);
+        if (!map[name]) map[name] = { name, qty: 0, rev: 0 };
+        map[name].qty += qty;
+        map[name].rev += rev;
+      });
+    });
+    return Object.values(map)
+      .sort((a, b) => b.rev - a.rev)
+      .slice(0, 6);
+  }, [periodSales]);
 
   const salesByLocation = useMemo(() => {
-    if (Array.isArray(pulseData?.salesByLocation) && pulseData.salesByLocation.length > 0) {
-      return pulseData.salesByLocation;
-    }
     const map = {};
     warehouses.forEach((w) => {
-      map[w.name] = 0;
+      map[w.name] = { id: w._id, raw: w, name: w.name, amount: 0, orders: 0 };
     });
-    sales.forEach((s) => {
-      const loc = s.warehouse?.name || s.warehouseName || s.warehouseId?.name || warehouses[0]?.name || 'Main Warehouse';
-      map[loc] = (map[loc] || 0) + Number(s.grandTotal ?? s.totalAmount ?? 0);
+    sales.filter((s) => isWithinPeriod(s.salesDate || s.createdAt)).forEach((s) => {
+      const whId = s.warehouse?._id || s.warehouse || '';
+      const matchedWh = warehouses.find((w) => String(w._id) === String(whId));
+      const loc = matchedWh?.name || s.warehouseName || warehouses[0]?.name || 'Main Warehouse';
+      if (!map[loc]) map[loc] = { id: whId, raw: matchedWh, name: loc, amount: 0, orders: 0 };
+      map[loc].amount += Number(s.grandTotal ?? s.totalAmount ?? 0);
+      map[loc].orders += 1;
     });
-    return Object.entries(map).map(([name, amount]) => ({ name, amount }));
-  }, [pulseData, sales, warehouses]);
+    return Object.values(map).sort((a, b) => b.amount - a.amount);
+  }, [isWithinPeriod, sales, warehouses]);
+
+  const maxBranchAmt = useMemo(
+    () => Math.max(1, ...salesByLocation.map((x) => x.amount)),
+    [salesByLocation]
+  );
+
+  const askAi = async (q) => {
+    const prompt = String(q || aiPrompt).trim();
+    if (!prompt) return;
+    setAiPrompt(prompt);
+    setAiLoading(true);
+    try {
+      const res = await businessOsService.askAiPartner(prompt, selectedBranch?._id || null);
+      setAiReply(res);
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backLink} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={16} color={TOKENS.forest} />
-          <Text style={styles.backLinkText}>Back to Home</Text>
+          <Text style={styles.backLinkText}>Back to Business OS</Text>
         </TouchableOpacity>
         <Text style={styles.title}>Business Analytics</Text>
         <Text style={styles.sub}>
-          {selectedBranch ? selectedBranch.name : `All Branches (${warehouses.length})`} · Live workspace
+          {selectedBranch ? selectedBranch.name : `All Branches (${warehouses.length})`} · Live telemetry
         </Text>
+
+        <View style={styles.periodRow}>
+          {[
+            { key: 'today', label: 'Today' },
+            { key: '7d', label: '7 Days' },
+            { key: '30d', label: '30 Days' },
+            { key: 'all', label: 'All Time' },
+          ].map((p) => (
+            <TouchableOpacity
+              key={p.key}
+              style={[styles.periodPill, period === p.key && styles.periodPillActive]}
+              onPress={() => setPeriod(p.key)}
+            >
+              <Text style={[styles.periodTxt, period === p.key && styles.periodTxtActive]}>
+                {p.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       {loading ? (
@@ -166,111 +300,140 @@ export default function BusinessAnalyticsScreen({ navigation, route }) {
           {/* 2x2 KPI Grid */}
           <View style={styles.kpiGrid}>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiLbl}>Total Sales</Text>
+              <Text style={styles.kpiLbl}>Sales Revenue</Text>
               <Text style={[styles.kpiVal, { color: TOKENS.forest }]}>{formatINR(totalSales)}</Text>
+              <Text style={styles.kpiSub}>{periodSales.length} invoices</Text>
             </View>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiLbl}>Active Orders</Text>
-              <Text style={[styles.kpiVal, { color: TOKENS.blueText }]}>{sales.length}</Text>
+              <Text style={styles.kpiLbl}>Purchase Spend</Text>
+              <Text style={[styles.kpiVal, { color: TOKENS.blueText }]}>{formatINR(totalPurchases)}</Text>
+              <Text style={styles.kpiSub}>{periodPurchases.length} bills</Text>
             </View>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiLbl}>Low Stock</Text>
+              <Text style={styles.kpiLbl}>Low Stock Alerts</Text>
               <Text style={[styles.kpiVal, { color: TOKENS.amberText }]}>{lowStockCount}</Text>
+              <Text style={styles.kpiSub}>{products.length} total SKUs</Text>
             </View>
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiLbl}>Pending / Action</Text>
+              <Text style={styles.kpiLbl}>Due Invoices</Text>
               <Text style={[styles.kpiVal, { color: TOKENS.redText }]}>{pendingCount}</Text>
+              <Text style={styles.kpiSub}>{formatINR(paymentMix.khataDue)} due</Text>
             </View>
           </View>
 
           {/* Payment mix */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>
-              Payment mix · {selectedBranch ? selectedBranch.name : `All Branches (${warehouses.length})`}
-            </Text>
+            <Text style={styles.cardTitle}>Payment &amp; Receivables Mix</Text>
             <View style={styles.mixRow}>
-              <Text style={styles.mixLbl}>Cash</Text>
+              <Text style={styles.mixLbl}>Cash Received</Text>
               <Text style={styles.mixVal}>{formatINR(paymentMix.cash)}</Text>
             </View>
             <View style={styles.mixRow}>
-              <Text style={styles.mixLbl}>UPI</Text>
+              <Text style={styles.mixLbl}>UPI / Digital Received</Text>
               <Text style={styles.mixVal}>{formatINR(paymentMix.upi)}</Text>
             </View>
             <View style={[styles.mixRow, { borderBottomWidth: 0 }]}>
-              <Text style={styles.mixLbl}>Khata / B2B</Text>
-              <Text style={styles.mixVal}>{formatINR(paymentMix.khata)}</Text>
+              <Text style={[styles.mixLbl, { color: TOKENS.amberText }]}>Pending Khata / COD Due</Text>
+              <Text style={[styles.mixVal, { color: TOKENS.amberText }]}>{formatINR(paymentMix.khataDue)}</Text>
             </View>
           </View>
 
-          {/* Sales by location */}
+          {/* Inline Branch Sales Comparison Bars (Zero Modal!) */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Sales by location</Text>
+            <Text style={styles.cardTitle}>Branch Sales Comparison</Text>
             {salesByLocation.length === 0 ? (
               <Text style={styles.emptyText}>No location sales data yet.</Text>
             ) : (
-              salesByLocation.map((loc, idx) => (
+              salesByLocation.map((loc) => {
+                const pct = Math.max(8, Math.round((loc.amount / maxBranchAmt) * 100));
+                return (
+                  <TouchableOpacity
+                    key={loc.name}
+                    style={{ marginTop: 8 }}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      if (loc.id && loc.raw) {
+                        navigation.navigate('BusinessBranchDetail', {
+                          warehouseId: loc.id,
+                          warehouseData: loc.raw,
+                        });
+                      }
+                    }}
+                  >
+                    <View style={styles.barLabelRow}>
+                      <Text style={styles.mixLbl}>
+                        {loc.name} ({loc.orders})
+                      </Text>
+                      <Text style={styles.mixVal}>{formatINR(loc.amount)}</Text>
+                    </View>
+                    <View style={styles.barTrack}>
+                      <View style={[styles.barFill, { width: `${pct}%` }]} />
+                    </View>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </View>
+
+          {/* Top Products */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Top Selling Products</Text>
+            {topProducts.length === 0 ? (
+              <Text style={styles.emptyText}>No SKU sales in selected period.</Text>
+            ) : (
+              topProducts.map((tp, idx) => (
                 <View
-                  key={loc.name}
-                  style={[styles.mixRow, idx === salesByLocation.length - 1 && { borderBottomWidth: 0 }]}
+                  key={tp.name}
+                  style={[styles.mixRow, idx === topProducts.length - 1 && { borderBottomWidth: 0 }]}
                 >
-                  <Text style={styles.mixLbl}>{loc.name}</Text>
-                  <Text style={styles.mixVal}>{formatINR(loc.amount)}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.mixLbl} numberOfLines={1}>
+                      {idx + 1}. {tp.name}
+                    </Text>
+                    <Text style={styles.kpiSub}>{tp.qty} units sold</Text>
+                  </View>
+                  <Text style={styles.mixVal}>{formatINR(tp.rev)}</Text>
                 </View>
               ))
             )}
           </View>
 
-          <TouchableOpacity
-            style={styles.aiCompareBtn}
-            onPress={() => setCompareModal(true)}
-          >
-            <Text style={styles.aiCompareText}>Compare Branch Sales ✨</Text>
-          </TouchableOpacity>
+          {/* Inline MessBee AI Partner Console (No Modal!) */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>MessBee AI Business Partner</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+              {['Compare Branch Sales', 'Low Stock Summary', 'Khata Receivables'].map((q) => (
+                <TouchableOpacity key={q} style={styles.aiChip} onPress={() => askAi(q)}>
+                  <Text style={styles.aiChipTxt}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                style={styles.aiInput}
+                value={aiPrompt}
+                onChangeText={setAiPrompt}
+                placeholder="Ask about sales, low stock, or receivables..."
+              />
+              <TouchableOpacity style={styles.aiAskBtn} onPress={() => askAi(aiPrompt)} disabled={aiLoading}>
+                {aiLoading ? (
+                  <ActivityIndicator size="small" color={TOKENS.white} />
+                ) : (
+                  <Text style={styles.aiAskTxt}>Ask</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+            {!!aiReply && (
+              <View style={styles.aiReplyBox}>
+                <Text style={styles.aiReplyTitle}>{aiReply.headline || 'Live Workspace Insight'}</Text>
+                <Text style={styles.aiReplyBody}>{aiReply.answer}</Text>
+              </View>
+            )}
+          </View>
+
           <View style={{ height: 32 }} />
         </ScrollView>
       )}
-
-      {/* Compare Branch Sales Modal */}
-      <Modal visible={compareModal} transparent animationType="slide" onRequestClose={() => setCompareModal(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: TOKENS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 28 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ fontSize: 17, fontWeight: '900', color: TOKENS.ink }}>Branch Sales Comparison</Text>
-              <TouchableOpacity onPress={() => setCompareModal(false)}>
-                <Ionicons name="close" size={22} color={TOKENS.ink} />
-              </TouchableOpacity>
-            </View>
-            {salesByLocation.length === 0 ? (
-              <Text style={styles.emptyText}>No branch sales recorded yet.</Text>
-            ) : (
-              salesByLocation.map((loc) => {
-                const maxAmt = Math.max(1, ...salesByLocation.map((x) => x.amount));
-                const pct = Math.max(8, Math.round((loc.amount / maxAmt) * 100));
-                return (
-                  <View key={loc.name} style={{ marginBottom: 12 }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: TOKENS.ink }}>{loc.name}</Text>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: TOKENS.forest }}>{formatINR(loc.amount)}</Text>
-                    </View>
-                    <View style={{ height: 8, backgroundColor: TOKENS.surface, borderRadius: 999, overflow: 'hidden' }}>
-                      <View style={{ width: `${pct}%`, height: '100%', backgroundColor: TOKENS.forest, borderRadius: 999 }} />
-                    </View>
-                  </View>
-                );
-              })
-            )}
-            <TouchableOpacity
-              style={[styles.aiCompareBtn, { marginTop: 8 }]}
-              onPress={() => {
-                setCompareModal(false);
-                navigation.navigate('BusinessSalesPipeline');
-              }}
-            >
-              <Text style={styles.aiCompareText}>Open Sales &amp; Receivables</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -289,10 +452,23 @@ const styles = StyleSheet.create({
   backLinkText: { fontSize: 12.5, fontWeight: '700', color: TOKENS.forest },
   title: { fontSize: 21, fontWeight: '900', color: TOKENS.ink },
   sub: { fontSize: 12, color: TOKENS.muted, marginTop: 2 },
+  periodRow: { flexDirection: 'row', gap: 7, marginTop: 10 },
+  periodPill: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: TOKENS.surface,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+    alignItems: 'center',
+  },
+  periodPillActive: { backgroundColor: TOKENS.forest, borderColor: TOKENS.forest },
+  periodTxt: { fontSize: 11.5, fontWeight: '700', color: TOKENS.ink },
+  periodTxtActive: { color: TOKENS.white },
   loaderWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   loaderText: { fontSize: 13, color: TOKENS.muted },
   scroll: { flex: 1 },
-  content: { padding: 16, gap: 14 },
+  content: { padding: 14, gap: 12 },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiCard: {
     width: '48.4%',
@@ -302,31 +478,65 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: TOKENS.line,
   },
-  kpiLbl: { fontSize: 12, fontWeight: '700', color: TOKENS.muted },
+  kpiLbl: { fontSize: 12, color: TOKENS.muted, fontWeight: '700' },
   kpiVal: { fontSize: 20, fontWeight: '900', marginTop: 4 },
+  kpiSub: { fontSize: 11, color: TOKENS.muted, marginTop: 2 },
   card: {
     backgroundColor: TOKENS.white,
     borderRadius: 16,
-    padding: 15,
+    padding: 14,
     borderWidth: 1,
     borderColor: TOKENS.line,
+    gap: 6,
   },
-  cardTitle: { fontSize: 14.5, fontWeight: '800', color: TOKENS.ink, marginBottom: 8 },
+  cardTitle: { fontSize: 14.5, fontWeight: '800', color: TOKENS.ink, marginBottom: 4 },
   mixRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    alignItems: 'center',
+    paddingVertical: 9,
     borderBottomWidth: 1,
     borderBottomColor: TOKENS.line,
   },
-  mixLbl: { fontSize: 13.5, fontWeight: '600', color: TOKENS.muted },
-  mixVal: { fontSize: 14, fontWeight: '800', color: TOKENS.ink },
-  emptyText: { fontSize: 13, color: TOKENS.muted, paddingVertical: 12 },
-  aiCompareBtn: {
+  mixLbl: { fontSize: 13, fontWeight: '700', color: TOKENS.ink },
+  mixVal: { fontSize: 13.5, fontWeight: '800', color: TOKENS.ink },
+  barLabelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  barTrack: { height: 8, backgroundColor: TOKENS.surface, borderRadius: 999, overflow: 'hidden' },
+  barFill: { height: 8, backgroundColor: TOKENS.forest, borderRadius: 999 },
+  emptyText: { fontSize: 12.5, color: TOKENS.muted, paddingVertical: 8 },
+  aiChip: {
+    backgroundColor: TOKENS.mintSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    marginRight: 6,
+  },
+  aiChipTxt: { fontSize: 11.5, fontWeight: '800', color: TOKENS.forest },
+  aiInput: {
+    flex: 1,
+    backgroundColor: TOKENS.surface,
+    borderWidth: 1,
+    borderColor: TOKENS.line,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: TOKENS.ink,
+  },
+  aiAskBtn: {
     backgroundColor: TOKENS.forest,
-    borderRadius: 14,
-    paddingVertical: 14,
+    borderRadius: 11,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  aiCompareText: { fontSize: 14, fontWeight: '800', color: TOKENS.mintBtn },
+  aiAskTxt: { fontSize: 13, fontWeight: '800', color: TOKENS.white },
+  aiReplyBox: {
+    backgroundColor: TOKENS.mintSoft,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+  },
+  aiReplyTitle: { fontSize: 13.5, fontWeight: '800', color: TOKENS.forest },
+  aiReplyBody: { fontSize: 12.5, color: TOKENS.ink, marginTop: 3, lineHeight: 18 },
 });
